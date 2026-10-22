@@ -71,7 +71,9 @@ const DEFAULT_DISPLAY = () => ({
     showPlayer: true,
     showClock: true,
     showLyrics: true,
-    lowFx: false
+    lowFx: false,
+    // 手柄模式：桌面层在前面时手柄自动接管（PS5 式焦点操作），动鼠标退出
+    gamepad: true
   },
   leftIds: [],
   rightIds: [],

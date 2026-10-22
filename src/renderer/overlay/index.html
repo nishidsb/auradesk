@@ -21,6 +21,9 @@
             <button class="dock-btn" id="dockLib" title="全部游戏 · 搜索"></button>
             <button class="dock-btn" id="dockSet" title="设置"></button>
             <button class="dock-btn" id="dockHide" title="隐藏桌面层"></button>
+            <button class="dock-btn" id="dockOut" title="音量 / 输出设备（一键切换）"></button>
+            <button class="dock-btn" id="dockIn" title="输入设备（一键切换）"></button>
+            <button class="dock-btn" id="dockDesk" title="显示桌面"></button>
           </nav>
         </div>
       </aside>
@@ -76,26 +79,24 @@
       <button class="ctx-item danger" data-ctx="remove" id="ctxRemove">从库中移除</button>
     </div>
 
-    <!-- 播放器信息：贴左下角 -->
+    <!-- 播放器：左下角一块模块 = 封面 + 歌名 + 进度 + 上一首/播放/下一首 -->
     <div class="cc" id="player" data-hot>
       <div class="cc-main">
         <div class="cc-cover" id="pCover"></div>
         <div class="cc-meta">
           <div class="cc-title" id="pTitle">未在播放</div>
-          <div class="cc-artist" id="pArtist">在 Listen1 里放一首歌</div>
+          <div class="cc-artist" id="pArtist">点击这里打开 Listen1</div>
+        </div>
+        <div class="cc-keys">
+          <button class="cc-btn" id="pPrev" title="上一首"></button>
+          <button class="cc-btn main" id="pPlay" title="播放/暂停"></button>
+          <button class="cc-btn" id="pNext" title="下一首"></button>
         </div>
       </div>
       <div class="cc-progress" id="progress">
         <div class="cc-bar"><div class="cc-fill" id="barFill"></div><div class="cc-knob" id="barDot"></div></div>
         <div class="cc-time"><span id="tCur">0:00</span><span class="sep">/</span><span id="tDur">0:00</span></div>
       </div>
-    </div>
-
-    <!-- 播放控制：底部居中 -->
-    <div class="cc-ctrl" id="ctrl" data-hot>
-      <button class="cc-btn" id="pPrev" title="上一首"></button>
-      <button class="cc-btn main" id="pPlay" title="播放/暂停"></button>
-      <button class="cc-btn" id="pNext" title="下一首"></button>
     </div>
 
     <!-- 歌词：本地 .lrc 或用「歌手 + 歌名」联网找，两行居中显示 -->
@@ -111,24 +112,33 @@
       </div>
     </div>
 
-    <!-- 控制舱：音量 / 音频设备 / 显示桌面（时钟上方小按钮，弹出面板） -->
-    <div class="ctl" id="ctlbox">
-      <div class="ctl-pop" id="ctlPop" data-hot hidden>
-        <div class="ctl-head">
+    <!-- 音频 / 显示桌面：从右下角搬进左侧边栏，和别的按钮同款样式（侧栏第 4~6 个） -->
+    <div class="dev-pop" id="devPop" hidden data-hot>
+      <div class="dev-pop-head">
+        <span id="devPopTitle">输出设备</span>
+        <button class="dev-pop-x" id="devPopClose" title="关闭">✕</button>
+      </div>
+      <div class="dev-pop-vol" id="devPopVol">
+        <div class="dev-pop-volrow">
           <span>音量</span>
           <button class="ctl-mute" id="ctlMute" title="静音开关">静音</button>
         </div>
         <input class="ctl-vol" id="ctlVol" type="range" min="0" max="100" step="1">
-        <div class="ctl-num" id="ctlVolNum">--</div>
-        <div class="ctl-title">输出设备</div>
-        <div class="ctl-devs" id="ctlDevOut"></div>
-        <div class="ctl-title">输入设备</div>
-        <div class="ctl-devs" id="ctlDevIn"></div>
-        <button class="ctl-desk" id="ctlDesk">显示桌面</button>
+        <div class="dev-pop-num" id="ctlVolNum">--</div>
       </div>
-      <button class="ctl-btn" id="ctlBtn" data-hot title="音量 / 音频设备 / 显示桌面">
-        <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M4 9v6h4l5 4V5L8 9H4z"/><path id="ctlWave" fill="currentColor" d="M16.5 8.6a4.5 4.5 0 0 1 0 6.8l-1.2-1.4a2.7 2.7 0 0 0 0-4l1.2-1.4zm2.2-2.5a8 8 0 0 1 0 11.8l-1.2-1.4a6.2 6.2 0 0 0 0-9l1.2-1.4z"/></svg>
-      </button>
+      <div class="dev-pop-list" id="devPopList"></div>
+    </div>
+
+    <!-- 手柄模式提示条：检测到手柄操作时自动出现，动鼠标就收起 -->
+    <div class="pad-hint" id="padHint" hidden>
+      <span class="pad-hint-t">手柄模式</span>
+      <span class="pad-hint-i"><b class="pk pk-a">A</b>启动</span>
+      <span class="pad-hint-i"><b class="pk pk-b">B</b>返回</span>
+      <span class="pad-hint-i"><b class="pk pk-x">X</b>游戏库</span>
+      <span class="pad-hint-i"><b class="pk pk-y">Y</b>设置</span>
+      <span class="pad-hint-i"><b class="pk pk-l">LB/RB</b>切换平台</span>
+      <span class="pad-hint-i"><b class="pk pk-l">LT/RT</b>切歌</span>
+      <span class="pad-hint-i">方向键 / 左摇杆移动 · 动鼠标退出</span>
     </div>
 
     <div class="toast" id="toast"></div>

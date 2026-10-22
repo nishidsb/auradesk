@@ -904,6 +904,60 @@ ipcMain.on('overlay:hide', () => {
 
 ipcMain.on('overlay:quit', () => app.quit())
 
+/* ---------------- Listen1：左下角播放器没歌时，点一下就把它叫起来 ---------------- */
+
+/** 候选路径：先看资源库里用户自己加的，再找常见安装目录，最后扫开始菜单 */
+function listen1Candidates () {
+  const out = []
+  try {
+    for (const g of store.get().global.library || []) {
+      const s = `${g.name || ''} ${g.target || ''} ${g.exe || ''}`
+      if (/listen\s*1/i.test(s) && g.target && g.kind !== 'folder') out.push(g.target)
+    }
+  } catch {}
+  const env = process.env
+  const dirs = [
+    env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs') : '',
+    env.LOCALAPPDATA || '',
+    env.APPDATA || '',
+    'C:\\Program Files',
+    'C:\\Program Files (x86)'
+  ]
+  for (const d of dirs) {
+    if (!d) continue
+    out.push(path.join(d, 'Listen1', 'Listen1.exe'))
+    out.push(path.join(d, 'listen1', 'listen1.exe'))
+  }
+  return out
+}
+
+async function findListen1 () {
+  for (const p of listen1Candidates()) {
+    try { if (p && fs.existsSync(p)) return p } catch {}
+  }
+  try {
+    const list = await startmenu.scanStartMenu()
+    const hit = (list || []).find((x) => /listen\s*1/i.test(x.name || ''))
+    if (hit) return hit.target
+  } catch (err) {
+    log('[listen1] 开始菜单扫描失败', err && err.message)
+  }
+  return ''
+}
+
+ipcMain.handle('overlay:open-listen1', async () => {
+  let target = ''
+  try { target = await findListen1() } catch {}
+  if (!target) {
+    log('[listen1] 没找到安装位置（资源库 / 常见目录 / 开始菜单都没命中）')
+    return { ok: false, message: '没找到 Listen1，先把它加到设置 →「资源库」里' }
+  }
+  log('[listen1] 打开 ' + target)
+  const err = await shell.openPath(target)
+  if (err) return { ok: false, message: '打开失败：' + err }
+  return { ok: true, target }
+})
+
 ipcMain.handle('overlay:launch', (e, id) => launchGame(id))
 
 // 拖拽排好的顺序：整份 id 列表存下来，比记「第几个挪到第几个」更抗增删

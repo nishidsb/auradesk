@@ -35,7 +35,7 @@ window.HTMLElement.prototype.getBoundingClientRect = function () {
 window.eval(fs.readFileSync(path.join(root, 'tools/preview/mock.js'), 'utf8'))
 
 const calls = []
-const listeners = { apps: [], vol: [], devs: [], tr: [], fg: [] }
+const listeners = { apps: [], vol: [], devs: [], tr: [], fg: [], padHost: [] }
 Object.assign(window.aura, {
   openSettings: () => calls.push(['settings']),
   hide: () => calls.push(['hide']),
@@ -61,6 +61,8 @@ Object.assign(window.aura, {
   setGameOrder: (ids) => calls.push(['order', ids && ids.length]),
   ignoreMouse: (on) => calls.push(['ignore', on]),
   onFg: (cb) => listeners.fg.push(cb),
+  onPadHost: (cb) => listeners.padHost.push(cb),
+  padHere: () => calls.push(['padHere']),
   fgInfo: async () => null
 })
 
@@ -282,6 +284,23 @@ setTimeout(async () => {
   press(0, true)
   await new Promise((r) => setTimeout(r, 80))
   check('回到桌面又能接管', d.body.classList.contains('pad-mode'))
+  press(0, false)
+  await new Promise((r) => setTimeout(r, 60))
+
+  // 卡片条放在副屏时（本屏不是主屏 / isOwner=false），手柄必须照样归这块屏处理；
+  // 以前 padTick 第一行的 !S.isOwner 会把它整段挡掉 —— 表现就是「按手柄毫无反应」
+  fireFg({ pn: 'explorer', t: 'Program Manager', h: 1, full: true, game: false })
+  const firePadHost = (k) => listeners.padHost.forEach((cb) => cb(k))
+  firePadHost('别的屏')
+  press(0, true)
+  await new Promise((r) => setTimeout(r, 80))
+  check('手柄归属在别的屏 → 本屏不处理（不会一次按键执行两遍）', !d.body.classList.contains('pad-mode'))
+  press(0, false)
+  await new Promise((r) => setTimeout(r, 60))
+  firePadHost('demo')
+  press(0, true)
+  await new Promise((r) => setTimeout(r, 80))
+  check('手柄归到本屏 → 立刻能接管（副屏卡片条也能用手柄）', d.body.classList.contains('pad-mode'))
   press(0, false)
   await new Promise((r) => setTimeout(r, 60))
   // 收尾：退出，别影响后面的拖拽断言

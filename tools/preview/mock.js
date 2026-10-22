@@ -85,6 +85,7 @@
     },
     playback: { time: 113, duration: 189, playing: true, trackId: 'smtc' },
     isOwner: true,
+    padHost: 'demo',
     widgets: ['w_discord', 'w_obs', 'w_gem']
   }
 

@@ -44,5 +44,8 @@ contextBridge.exposeInMainWorld('aura', {
   openListen1: () => ipcRenderer.invoke('overlay:open-listen1'),
   // 前台窗口（手柄模式只在桌面层前面时才接管）
   fgInfo: () => ipcRenderer.invoke('overlay:fg'),
-  onFg: (cb) => ipcRenderer.on('overlay:fg', (_e, f) => cb(f))
+  onFg: (cb) => ipcRenderer.on('overlay:fg', (_e, f) => cb(f)),
+  // 手柄归属屏：鼠标在哪块屏，就由那块屏的窗口处理手柄（多屏只让一块处理，避免一次按键执行两遍）
+  onPadHost: (cb) => ipcRenderer.on('overlay:pad-host', (_e, key) => cb(key)),
+  padHere: () => ipcRenderer.send('overlay:pad-here')
 })

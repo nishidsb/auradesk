@@ -10,6 +10,10 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const EXE_SKIP = /(^|[\\/])(unins\d*|uninstall|vcredist|vc_redist|dxsetup|dxwebsetup|redist|crashreport|crashpad|report|setup|install|launcher_?setup)[^\\/]*\.exe$/i
+/* 崩溃处理器：Unity 系游戏每个目录都带一份 unitycrashhandler64.exe，
+   它常年驻留在后台 → 只要有一个在跑，所有 Unity 游戏卡都被判成「运行中」。
+   这类进程不代表游戏本身在跑，一律不进候选。 */
+const EXE_SKIP_ANY = /(unitycrashhandler|crashhandler|crashpad|crashreport|werfault|bugreport|breakpad)/i
 const DIR_SKIP = /^(_?commonredist|redist|directx|dotnet|support|crash|logs?|steamworks|tools?)$/i
 const MAX_EXES = 60
 const MAX_DEPTH = 3
@@ -25,7 +29,7 @@ function collectExes (dir, out = [], depth = 0) {
     if (e.isDirectory()) {
       if (DIR_SKIP.test(e.name)) continue
       collectExes(p, out, depth + 1)
-    } else if (/\.exe$/i.test(e.name) && !EXE_SKIP.test(p)) {
+    } else if (/\.exe$/i.test(e.name) && !EXE_SKIP.test(p) && !EXE_SKIP_ANY.test(e.name)) {
       out.push(p.toLowerCase())
     }
   }
@@ -55,4 +59,4 @@ function exesOfApp (libs, appId) {
   return dir ? collectExes(dir) : []
 }
 
-module.exports = { collectExes, installDirOf, exesOfApp }
+module.exports = { collectExes, installDirOf, exesOfApp, EXE_SKIP, EXE_SKIP_ANY }

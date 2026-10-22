@@ -27,6 +27,9 @@ const ICONS = {
   wifi: '<path d="M4.2 9.4a11 11 0 0 1 15.6 0"/><path d="M7.4 12.6a7 7 0 0 1 9.2 0"/><circle cx="12" cy="16.8" r="1.2" fill="currentColor" stroke="none"/>',
   sun: '<circle cx="8" cy="8.2" r="3"/><path d="M8 2.8v1.6M2.8 8.2h1.6M3.9 4.1l1.1 1.1M12.1 4.1l-1.1 1.1"/><path d="M9.8 19.8h7.6a2.6 2.6 0 0 0 .4-5.2 3.6 3.6 0 0 0-6.8-1 2.7 2.7 0 0 0-1.2 6.2z"/>',
   note: '<path d="M9 18V7l9-1.8v9"/><circle cx="6.8" cy="18.2" r="2.2"/><circle cx="15.8" cy="15.6" r="2.2"/>',
+  volume: '<path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.2 8.7a4.6 4.6 0 0 1 0 6.6M18.6 6.2a8.1 8.1 0 0 1 0 11.6"/>',
+  mic: '<rect x="9.1" y="3.1" width="5.8" height="10.6" rx="2.9"/><path d="M5.6 11.4a6.4 6.4 0 0 0 12.8 0M12 17.8v3.1M9.2 20.9h5.6"/>',
+  desktop: '<rect x="3.2" y="4.6" width="17.6" height="11.4" rx="2.2"/><path d="M9 20.4h6M12 16v4.4"/><path d="M12 13.2l2.8-2.8M12 7.6v2.8h2.8"/>',
   eyeoff: '<path d="M3.2 3.2l17.6 17.6"/><path d="M10.6 6.5A9.6 9.6 0 0 1 12 6.4c5.2 0 8.8 4.4 8.8 5.6 0 .7-1.2 2.4-3.2 3.7"/><path d="M6.1 8.3C4.1 9.6 3.2 11.2 3.2 12c0 1.2 3.6 5.6 8.8 5.6 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 10.1a3 3 0 0 0 4.1 4.2"/>',
   chevL: '<path d="M14.6 5.6L8 12l6.6 6.4"/>',
   chevR: '<path d="M9.4 5.6L16 12l-6.6 6.4"/>',
@@ -50,6 +53,13 @@ const WIDGET_DEFS = {
 
 const $ = (id) => document.getElementById(id)
 const clamp01 = (n) => Math.max(0, Math.min(1, n))
+
+/** 调 window.aura 的某个接口；预览/冒烟环境里没有这个接口时安静地返回 null */
+function aura (name, ...args) {
+  try {
+    return window.aura && typeof window.aura[name] === 'function' ? window.aura[name](...args) : null
+  } catch { return null }
+}
 
 /* 未捕获异常上报主进程写日志：渲染层挂了在用户机器上谁都看不见，
    日志里能看到 boot 断在哪一步（沙箱复现不了的问题的关键线索） */
@@ -81,7 +91,6 @@ let apps = {}
 let vol = { v: null, m: false }
 let devs = { out: [], in: [], cur: '', curIn: '' }
 let hoverGame = null // 当前悬停的卡片对应游戏（气泡跟随状态刷新）
-let ctlPopTimer = null
 
 function svg (name, cls) {
   const body = ICONS[name] || ICONS.gem
@@ -138,6 +147,19 @@ function renderDock () {
   $('dockLib').classList.toggle('is-active', libOpen)
   $('dockSet').innerHTML = svg('gear')
   $('dockHide').innerHTML = svg('eyeoff')
+  // 音量 / 输出设备、输入设备、显示桌面：和上面三个同宽同高同间距
+  $('dockOut').innerHTML = svg('volume')
+  $('dockIn').innerHTML = svg('mic')
+  $('dockDesk').innerHTML = svg('desktop')
+  renderDockAudio()
+}
+
+/** 静音时喇叭图标划一道斜线（一眼看出没声） */
+function renderDockAudio () {
+  const b = $('dockOut')
+  if (!b) return
+  b.classList.toggle('is-off', !!vol.m)
+  b.title = vol.v == null ? '音量 / 输出设备' : `音量 ${vol.v}%${vol.m ? ' · 已静音' : ''} · 输出设备`
 }
 
 /* ------------------------------------------------- 左右两列封面 */
@@ -306,6 +328,7 @@ const DND = {
   grab: { x: 0, y: 0 },   // 指针相对卡片左上角的偏移
   active: false,
   ghost: null,
+  hole: null,      // 原位置上的虚线空格：告诉用户松手会落到这里
   list: [],        // 拖拽开始时的顺序（只含当前筛选出来的）
   idx: -1,
   x: 0,
@@ -374,7 +397,21 @@ function startDrag (e) {
   document.body.appendChild(ghost)
   DND.ghost = ghost
   el.classList.add('is-dragging')
+  // 原位换成虚线空格（同样大小）：被拿起来的卡从原位消失，空格就是落点，
+  // 别的卡让开时也会带着动画滑过去，不会「凭空换位置」
+  const hole = document.createElement('div')
+  hole.className = 'tile-hole'
+  hole.style.width = r.width + 'px'
+  hole.style.height = r.height + 'px'
+  if (el.parentElement) {
+    el.parentElement.insertBefore(hole, el)
+    // 真卡先摘下来：DOM 里只留空格占位，避免重排时和自己打架
+    el.remove()
+  }
+  DND.hole = hole
   document.body.classList.add('rail-dragging')
+  hideAppBubble()
+  hideCtx()
   // 拖出卡片范围后不能让鼠标穿透，否则事件直接丢了
   scheduleShape()
   try { el.setPointerCapture(e.pointerId) } catch {}
@@ -395,8 +432,10 @@ function nearestSlot (x, y) {
   let bestD = Infinity
   DND.list.forEach((g, i) => {
     const el = tileMap.get(String(g.id))
-    if (!el) return
+    // 被拖的那张已经摘出 DOM（占位是 .tile-hole），不能参与吸附
+    if (!el || el === DND.el || !el.isConnected) return
     const r = el.getBoundingClientRect()
+    if (r.width < 2) return
     const dx = r.left + r.width / 2 - x
     const dy = r.top + r.height / 2 - y
     const d = dx * dx + dy * dy
@@ -415,11 +454,12 @@ function reorderToCursor () {
   const [item] = DND.list.splice(DND.idx, 1)
   DND.list.splice(target, 0, item)
   DND.idx = target
-  placeTiles()
+  placeTiles(true)
 }
 
-/** 按 DND.list 重新摆放两栏。appendChild / insertBefore 只搬节点，图片不会重新加载 */
-function placeTiles () {
+/** 按 DND.list 重新摆放两栏。appendChild / insertBefore 只搬节点，图片不会重新加载。
+ *  被拖那张换成虚线空格占位，别的卡带着 FLIP 动画滑到新位置 */
+function placeTiles (animate) {
   const L = $('gridL')
   const R = $('gridR')
   if (!L || !R) return
@@ -427,12 +467,76 @@ function placeTiles () {
   const wantR = []
   DND.list.forEach((g, i) => {
     const el = tileMap.get(String(g.id))
-    if (!el) return
+    if (!el || el === DND.el) return
     ;(i % 2 === 0 ? wantL : wantR).push(el)
   })
+  if (DND.hole) {
+    const col = DND.idx % 2 === 0 ? wantL : wantR
+    const at = Math.min(col.length, Math.floor(Math.max(0, DND.idx) / 2))
+    col.splice(at, 0, DND.hole)
+  }
+  // FLIP：先记下每张卡原来的位置，DOM 搬完后再让它从原位滑回来
+  const first = animate ? new Map() : null
+  if (first) {
+    for (const el of [...wantL, ...wantR]) {
+      if (el !== DND.hole) first.set(el, el.getBoundingClientRect())
+    }
+  }
   ;[[L, wantL], [R, wantR]].forEach(([box, want]) => {
     want.forEach((el, i) => {
       if (box.children[i] !== el) box.insertBefore(el, box.children[i] || null)
+    })
+    if (box._sync) box._sync()
+  })
+  if (first) flipTiles(first)
+}
+
+/** 让被挤开的卡从旧坐标滑到新坐标（不瞬移，眼睛才跟得住） */
+function flipTiles (first) {
+  const moved = []
+  for (const [el, r] of first) {
+    const nr = el.getBoundingClientRect()
+    const dx = r.left - nr.left
+    const dy = r.top - nr.top
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue
+    el.style.transition = 'none'
+    el.style.transform = `translate(${dx}px, ${dy}px)`
+    moved.push(el)
+  }
+  if (!moved.length) return
+  requestAnimationFrame(() => {
+    for (const el of moved) {
+      el.classList.add('flip-anim')
+      el.style.transition = ''
+      el.style.transform = ''
+    }
+    setTimeout(() => {
+      for (const el of moved) {
+        el.classList.remove('flip-anim')
+        el.style.transition = ''
+      }
+    }, 340)
+  })
+}
+
+/** 松手：空格换成真卡，两栏按最终顺序落位 */
+function settleTiles () {
+  const L = $('gridL')
+  const R = $('gridR')
+  const el = DND.el
+  if (DND.hole) { DND.hole.remove(); DND.hole = null }
+  if (!el || !L || !R) return
+  el.classList.remove('is-dragging')
+  const wantL = []
+  const wantR = []
+  DND.list.forEach((g, i) => {
+    const n = String(g.id) === String(el.dataset.id) ? el : tileMap.get(String(g.id))
+    if (!n) return
+    ;(i % 2 === 0 ? wantL : wantR).push(n)
+  })
+  ;[[L, wantL], [R, wantR]].forEach(([box, want]) => {
+    want.forEach((n, i) => {
+      if (box.children[i] !== n) box.insertBefore(n, box.children[i] || null)
     })
     if (box._sync) box._sync()
   })
@@ -447,11 +551,11 @@ function onRailUp () {
     return
   }
   commitOrder()
+  settleTiles()
   if (DND.ghost) {
     DND.ghost.remove()
     DND.ghost = null
   }
-  if (DND.el) DND.el.classList.remove('is-dragging')
   document.body.classList.remove('rail-dragging')
   DND.el = null
   DND.active = false
@@ -478,7 +582,7 @@ function commitOrder () {
   slots.forEach((slot, i) => { out[slot] = subset[i] })
   const ids = out.map((g) => String(g.id))
   S.gameOrder = ids
-  window.aura.setGameOrder(ids)
+  aura('setGameOrder', ids)
 }
 
 /* --------------------------------------------------------- 游戏库 */
@@ -585,7 +689,7 @@ function renderLibrary () {
   add.dataset.hot = ''
   add.title = '打开设置添加游戏'
   add.innerHTML = `<div class="tile-art">${svg('plus')}</div><div class="tile-name">添加游戏</div>`
-  add.addEventListener('click', () => window.aura.openSettings())
+  add.addEventListener('click', () => aura('openSettings'))
   grid.appendChild(add)
 
   setAmbient(libView[0])
@@ -668,20 +772,25 @@ function hideAppBubble () {
 function showAppBubble (tile, g) {
   const a = apps[g.id]
   hideAppBubble()
-  if (!a) return // 没运行就不打扰
   hoverGame = g
   const r = tile.getBoundingClientRect()
   if (!r.width) return
+  // 所有卡片都有气泡：在跑的给实时画面，没跑的给图标 +「点击启动」，
+  // 抓不到画面的（最小化 / UWP / 托盘驻留）也退到图标，绝不留空壳
+  const art = g.coverUrl || g.coverRemote || g.iconUrl || ''
   const bubble = document.createElement('div')
   bubble.id = 'appBubble'
-  bubble.className = 'app-bubble' + (a.fg ? ' live' : '')
+  bubble.className = 'app-bubble' + (a && a.fg ? ' live' : '')
   bubble.setAttribute('data-hot', '')
   bubble.innerHTML =
-    '<div class="bubble-shot-wrap">' +
+    '<div class="bubble-shot-wrap on">' +
+      '<div class="bubble-fallback">' +
+        (art ? `<img src="${esc(art)}" alt="" draggable="false">` : `<div class="bf-name">${esc(g.name)}</div>`) +
+      '</div>' +
       '<img class="bubble-shot" alt="" draggable="false">' +
       '<img class="bubble-shot alt" alt="" draggable="false">' +
     '</div>' +
-    `<div class="bubble-state">${esc(appStateText(a))}</div>`
+    `<div class="bubble-state">${esc(a ? appStateText(a) : '未运行 · 点击启动')}</div>`
   bubble.style.left = Math.round(r.left + r.width / 2) + 'px'
   bubble.style.top = Math.round(r.top - 6) + 'px'
   // 气泡本身可点 = 打开 / 切换到这个程序（与点卡片同效）
@@ -695,8 +804,8 @@ function showAppBubble (tile, g) {
   document.body.appendChild(bubble)
   scheduleShape()
 
-  // 有窗口句柄才做实时预览（托盘驻留抓不到，只显示文字状态）
-  if (a.h == null || !Number.isFinite(Number(a.h))) return
+  // 有窗口句柄才做实时预览（托盘驻留 / 最小化抓不到，只留图标与文字状态）
+  if (!a || a.h == null || !Number.isFinite(Number(a.h))) return
   const imgs = bubble.querySelectorAll('.bubble-shot')
   let front = imgs[0]
   let lastUrl = ''
@@ -718,22 +827,25 @@ function showAppBubble (tile, g) {
         back.classList.add('on')
         front.classList.remove('on')
         front = back
-        const wrap = bubble.querySelector('.bubble-shot-wrap')
-        if (wrap) wrap.classList.add('on')
       }
       probe.src = s.url
-    } catch { /* 截图失败保持纯文字气泡 */ }
+    } catch { /* 截图失败保持图标气泡 */ }
   }
   pull()
   bubbleShotTimer = setInterval(pull, 2500) // 悬停期间低频刷新，窗口画面保持"活的"
 }
 
-/** 运行状态推送更新：刷新悬停中卡片的气泡 */
+/** 运行状态推送更新：只改状态文字，不重建气泡（重建会让预览每 1.5s 闪一次） */
 function refreshHoverBubble () {
   if (!hoverGame) return
   const tile = document.querySelector(`.tile[data-id="${CSS.escape(hoverGame.id)}"]`)
   if (!tile) { hoverGame = null; return }
-  showAppBubble(tile, hoverGame)
+  const bubble = document.getElementById('appBubble')
+  const a = apps[hoverGame.id]
+  if (!bubble) { showAppBubble(tile, hoverGame); return }
+  const st = bubble.querySelector('.bubble-state')
+  if (st) st.textContent = a ? appStateText(a) : '未运行 · 点击启动'
+  bubble.classList.toggle('live', !!(a && a.fg))
 }
 
 /** 封面 > 程序图标 > 名字色块，三级回退 */
@@ -989,13 +1101,17 @@ async function setupPlayer () {
 function renderPlayerMeta () {
   const track = S.track
   const cover = $('pCover')
+  const box = $('player')
   if (!track) {
+    // 没歌时整块变成「打开 Listen1」的入口，别只留一行灰字
+    box.classList.add('is-empty')
     $('pTitle').textContent = '未在播放'
-    $('pArtist').textContent = S.musicSource === 'local' ? '设置 → 音乐里添加目录' : '在 Listen1 里放一首歌'
+    $('pArtist').textContent = S.musicSource === 'local' ? '点击打开 Listen1（本地音乐在设置里添加目录）' : '点击这里打开 Listen1'
     cover.style.backgroundImage = ''
     cover.innerHTML = svg('note')
     return
   }
+  box.classList.remove('is-empty')
   $('pTitle').textContent = track.title
   $('pArtist').textContent = track.artist || track.album || (track.live ? 'Listen1' : '未知艺术家')
   if (track.coverUrl) {
@@ -1004,6 +1120,17 @@ function renderPlayerMeta () {
   } else {
     cover.style.backgroundImage = ''
     cover.innerHTML = svg('note')
+  }
+}
+
+/** 左下角这块没歌时就是 Listen1 的快捷方式 */
+async function openListen1 () {
+  try {
+    const r = await aura('openListen1')
+    if (r && r.ok) toast('正在打开 Listen1…')
+    else toast((r && r.message) || '没找到 Listen1，请先在设置 →「资源库」里添加')
+  } catch {
+    toast('打开 Listen1 失败')
   }
 }
 
@@ -1077,7 +1204,8 @@ function updateLyrics (time) {
 }
 
 function togglePlay () {
-  if (S.track && S.track.live) {
+  if (!S.track) { openListen1(); return }
+  if (S.track.live) {
     window.aura.player('toggle')
     if (liveClock) {
       liveClock.playing = !liveClock.playing
@@ -1208,8 +1336,9 @@ function render () {
   renderDock()
 
   const ui = S.cfg.ui
+  padEnabled = ui.gamepad !== false
+  if (!padEnabled && PAD.on) padExit()
   $('player').hidden = ui.showPlayer === false
-  $('ctrl').hidden = ui.showPlayer === false
   $('clockbox').hidden = ui.showClock === false
   if (ui.showLyrics === false) $('lyrics').hidden = true
 
@@ -1226,114 +1355,159 @@ function render () {
 
 /* ------------------------------------------------------- 输入热区上报 */
 
-/* 空白处要透出桌面，但不能再走「光标轮询命中后切换穿透」——那套对触屏
-   无效：手指点下去光标才瞬间跳过去，轮询根本来不及解除穿透，这一下就
-   点到桌面后面去了。
+/* 空白处要透出桌面，但不能靠「光标轮询命中后切换穿透」——那套对触屏无效：
+   手指点下去光标才瞬间跳过去，轮询根本来不及解除穿透，这一下就点到桌面
+   后面去了。现在窗口整窗穿透 + forward 转发鼠标事件，渲染层自己维护热区
+   矩形，光标进热区才关穿透（状态变化才发 IPC）。 */
+
 /* ------------------------------------------------ launcher（替代任务栏） */
 
 function setupLauncher () {
-  // 运行状态推送：刷新气泡
-  window.aura.onApps((m) => {
+  // 预览 / 冒烟环境里 aura 只有一部分接口，这里逐个判存在，缺哪个都不炸
+  const on = (name, cb) => {
+    try { if (typeof window.aura[name] === 'function') window.aura[name](cb) } catch {}
+  }
+  const call = (name, ...args) => {
+    try { return typeof window.aura[name] === 'function' ? window.aura[name](...args) : null } catch { return null }
+  }
+
+  // 运行状态推送：刷新悬停气泡（所有软件都要有，不只是有窗口句柄的那些）
+  on('onApps', (m) => {
     apps = m || {}
     refreshHoverBubble()
   })
   // 切换结果反馈：切不动时直接告诉用户原因
-  window.aura.onToggleResult((r) => {
+  on('onToggleResult', (r) => {
     if (!r.ok) toast('切换失败：' + (r.err || '未知错误'))
     else if (!r.act) toast('窗口没能置前——如果目标程序是管理员权限运行的，需要以管理员身份运行 AuraDesk 才能切换')
   })
-  window.aura.onVolume((s) => {
+  on('onVolume', (s) => {
     vol = s || { v: null, m: false }
     renderCtlVol()
   })
-  window.aura.onDevs((s) => {
+  on('onDevs', (s) => {
     devs = s || { out: [], in: [], cur: '', curIn: '' }
-    renderCtlDevs()
+    renderDevList()
   })
+  // 前台窗口：手柄模式只在「桌面在前面」时才接管，打游戏时绝不抢手柄
+  on('onFg', (f) => { lastFg = f || null })
 
   // 初始状态
-  window.aura.appState().then((m) => { apps = m || {} })
-  window.aura.volumeState().then((s) => { vol = s || vol; renderCtlVol() })
+  const st = call('appState')
+  if (st && st.then) st.then((m) => { apps = m || {} }).catch(() => {})
+  const vs = call('volumeState')
+  if (vs && vs.then) vs.then((s) => { vol = s || vol; renderCtlVol() }).catch(() => {})
+  const fg = call('fgInfo')
+  if (fg && fg.then) fg.then((f) => { lastFg = f || null }).catch(() => {})
 
   // 侧栏 / 库滚动时气泡会漂，直接收掉
   for (const el of document.querySelectorAll('.rail-grid, #libScroll')) {
     el.addEventListener('scroll', hideAppBubble, { passive: true })
   }
 
-  const pop = $('ctlPop')
-  $('ctlBtn').addEventListener('click', () => {
-    pop.hidden = !pop.hidden
-    if (!pop.hidden) {
-      window.aura.audioDevs()
-      scheduleCtlClose()
-    }
-    scheduleShape()
-  })
-  pop.addEventListener('pointerenter', () => clearTimeout(ctlPopTimer))
-  pop.addEventListener('pointerleave', scheduleCtlClose)
-  $('ctlBtn').addEventListener('pointerenter', () => clearTimeout(ctlPopTimer))
-  $('ctlBtn').addEventListener('pointerleave', scheduleCtlClose)
+  bindDevPop()
 }
 
-function scheduleCtlClose () {
-  clearTimeout(ctlPopTimer)
-  ctlPopTimer = setTimeout(() => {
-    const pop = $('ctlPop')
+/* ------------------ 音量 / 输出设备 / 输入设备：侧栏按钮 + 贴按钮的面板 ------------------ */
+
+let devFlow = 'out'
+let devPopTimer = null
+let lastFg = null
+
+function bindDevPop () {
+  $('dockOut').addEventListener('click', () => toggleDevPop('out'))
+  $('dockIn').addEventListener('click', () => toggleDevPop('in'))
+  $('dockDesk').addEventListener('click', () => {
+    closeDevPop()
+    aura('showDesktop')
+    toast('显示桌面')
+  })
+  $('devPopClose').addEventListener('click', () => closeDevPop())
+
+  const pop = $('devPop')
+  pop.addEventListener('pointerenter', () => clearTimeout(devPopTimer))
+  pop.addEventListener('pointerleave', scheduleDevClose)
+  for (const id of ['dockOut', 'dockIn']) {
+    $(id).addEventListener('pointerenter', () => clearTimeout(devPopTimer))
+    $(id).addEventListener('pointerleave', scheduleDevClose)
+  }
+  // 点面板以外的地方收起
+  document.addEventListener('pointerdown', (e) => {
     if (pop.hidden) return
-    pop.hidden = true
-    scheduleShape()
-  }, 10000)
+    if (e.target.closest && e.target.closest('#devPop, #dockOut, #dockIn')) return
+    closeDevPop()
+  }, true)
 }
 
-function renderCtlVol () {
-  $('ctlVol').value = vol.v == null ? 0 : vol.v
-  $('ctlVolNum').textContent = vol.v == null ? '--' : String(vol.v)
-  $('ctlMute').classList.toggle('on', !!vol.m)
-  $('ctlWave').style.display = vol.m || !vol.v ? 'none' : ''
+function toggleDevPop (flow) {
+  const pop = $('devPop')
+  if (!pop.hidden && devFlow === flow) { closeDevPop(); return }
+  openDevPop(flow)
 }
 
-let ctlLastSent = 0
-function bindCtlVol () {
-  $('ctlVol').addEventListener('input', (e) => {
-    const v = Number(e.target.value)
-    $('ctlVolNum').textContent = String(v)
-    vol.v = v
-    vol.m = false
-    renderCtlVolIcons()
-    const now = Date.now()
-    if (now - ctlLastSent > 90) {
-      ctlLastSent = now
-      window.aura.volume(v)
-    }
-  })
-  $('ctlVol').addEventListener('change', (e) => window.aura.volume(Number(e.target.value)))
-  $('ctlMute').addEventListener('click', () => window.aura.mute())
-  $('ctlDesk').addEventListener('click', () => {
-    window.aura.showDesktop()
-    const pop = $('ctlPop')
-    pop.hidden = true
-    scheduleShape()
-  })
+function openDevPop (flow) {
+  devFlow = flow
+  const pop = $('devPop')
+  pop.hidden = false
+  $('devPopTitle').textContent = flow === 'out' ? '输出设备' : '输入设备'
+  $('devPopVol').hidden = flow !== 'out'
+  $('dockOut').classList.toggle('is-active', pop.hidden === false && flow === 'out')
+  $('dockIn').classList.toggle('is-active', pop.hidden === false && flow === 'in')
+  renderDevList()
+  aura('audioDevs')
+  positionDevPop()
+  scheduleDevClose()
+  scheduleShape()
 }
 
-function renderCtlVolIcons () {
-  $('ctlMute').classList.toggle('on', !!vol.m)
-  $('ctlWave').style.display = vol.m || !vol.v ? 'none' : ''
+function closeDevPop () {
+  const pop = $('devPop')
+  if (!pop || pop.hidden) return
+  pop.hidden = true
+  $('dockOut').classList.remove('is-active')
+  $('dockIn').classList.remove('is-active')
+  clearTimeout(devPopTimer)
+  scheduleShape()
 }
 
-function renderCtlDevs () {
-  renderDevGroup($('ctlDevOut'), devs.out, devs.cur, 'out')
-  renderDevGroup($('ctlDevIn'), devs.in, devs.curIn, 'in')
+function scheduleDevClose () {
+  clearTimeout(devPopTimer)
+  devPopTimer = setTimeout(() => closeDevPop(), 6000)
 }
 
-function renderDevGroup (box, list, cur, flow) {
+/** 面板贴着按钮右侧弹出，垂直方向跟着按钮走，越界自动收回屏幕内 */
+function positionDevPop () {
+  const pop = $('devPop')
+  if (!pop || pop.hidden) return
+  const btn = devFlow === 'out' ? $('dockOut') : $('dockIn')
+  if (!btn) return
+  const b = btn.getBoundingClientRect()
+  if (!b.width) return
+  const w = pop.offsetWidth || 248
+  const h = pop.offsetHeight || 200
+  const left = Math.max(8, Math.min(window.innerWidth - w - 12, b.right + 12))
+  const top = Math.max(12, Math.min(window.innerHeight - h - 12, b.top + b.height / 2 - h / 2))
+  pop.style.left = Math.round(left) + 'px'
+  pop.style.top = Math.round(top) + 'px'
+}
+
+function renderDevList () {
+  const box = $('devPopList')
+  if (!box) return
+  const list = devFlow === 'out' ? devs.out : devs.in
+  const cur = devFlow === 'out' ? devs.cur : devs.curIn
   const frag = document.createDocumentFragment()
   for (const d of (list || [])) {
     const b = document.createElement('button')
     b.className = 'ctl-dev' + (d.id === cur ? ' cur' : '')
     b.title = d.name
     b.textContent = d.name || d.id
-    b.addEventListener('click', () => window.aura.setDev(flow, d.id))
+    b.addEventListener('click', () => {
+      aura('setDev', devFlow, d.id)
+      toast('已切换到 ' + (d.name || d.id))
+      // 系统改默认设备要一点时间，稍后再拉一次让勾选跟上
+      setTimeout(() => { aura('audioDevs'); scheduleDevClose() }, 400)
+    })
     frag.appendChild(b)
   }
   if (!(list || []).length) {
@@ -1343,6 +1517,34 @@ function renderDevGroup (box, list, cur, flow) {
     frag.appendChild(e)
   }
   box.replaceChildren(frag)
+  positionDevPop()
+}
+
+function renderCtlVol () {
+  const v = $('ctlVol')
+  if (!v) return
+  v.value = vol.v == null ? 0 : vol.v
+  $('ctlVolNum').textContent = vol.v == null ? '--' : String(vol.v)
+  $('ctlMute').classList.toggle('on', !!vol.m)
+  renderDockAudio()
+}
+
+let ctlLastSent = 0
+function bindCtlVol () {
+  $('ctlVol').addEventListener('input', (e) => {
+    const v = Number(e.target.value)
+    $('ctlVolNum').textContent = String(v)
+    vol.v = v
+    vol.m = false
+    renderCtlVol()
+    const now = Date.now()
+    if (now - ctlLastSent > 90) {
+      ctlLastSent = now
+      aura('volume', v)
+    }
+  })
+  $('ctlVol').addEventListener('change', (e) => aura('volume', Number(e.target.value)))
+  $('ctlMute').addEventListener('click', () => aura('mute'))
 }
 
 /* 热区：v0.3.38 弃用 setShape（SetWindowRgn 裁剪视觉 → 角色区域灰框、拖动被裁）。
@@ -1387,6 +1589,8 @@ function computeShape () {
     }
   }
   hotRects = rects
+  // 冒烟测试的调试出口：等效于旧版的 __lastShape
+  try { window.__hotRects = rects } catch {}
   // 布局变化后光标命中状态可能翻转（如面板弹出/收起），立即校正一次
   applyMouseHot(hitHot(lastMouse.x, lastMouse.y))
 }
@@ -1476,6 +1680,254 @@ function bindLongPress () {
   document.addEventListener('pointercancel', cancelLP, true)
 }
 
+/* ============================================================
+   手柄模式（Xbox 手柄，含精英二代）
+   - 桌面层在前面时，一动手柄自动进入；一动鼠标立刻退出
+   - PS5 式操作逻辑：方向键 / 左摇杆移动焦点，A 启动，B 返回
+   ============================================================ */
+
+const PAD_BTN = {
+  A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9,
+  UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15
+}
+
+let padEnabled = true
+
+const PAD = {
+  on: false,
+  prev: new Map(),
+  dir: '',
+  nextAt: 0,
+  focusEl: null
+}
+
+function padPressed (p, i) {
+  const b = p && p.buttons && p.buttons[i]
+  return !!(b && (b.pressed || b.value > .5))
+}
+
+/** 焦点候选：库铺开时是整页网格，否则是两栏封面 */
+function padList () {
+  const box = libOpen ? $('libGrid') : null
+  if (box) return [...box.querySelectorAll('.tile')]
+  return [...document.querySelectorAll('.rail-grid .tile')]
+}
+
+/** 桌面在前面吗：别的程序抢着前台时（打游戏 / 看视频）手柄归它，绝不接管 */
+function padDesktopFront () {
+  if (libOpen) return true
+  const f = lastFg
+  if (!f || !f.t) return true
+  const pn = String(f.pn || '').toLowerCase()
+  if (/^(explorer|program manager|progman|workerw|searchhost|shellexperiencehost|startmenuexperiencehost|auradesk|ryza assistant)$/.test(pn)) return true
+  return /^(program manager|桌面|desktop)$/i.test(String(f.t))
+}
+
+function padShowFocus (el) {
+  if (!el) return
+  if (PAD.focusEl && PAD.focusEl !== el) PAD.focusEl.classList.remove('pad-focus')
+  PAD.focusEl = el
+  el.classList.add('pad-focus')
+  hideAppBubble()
+  try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }) } catch {}
+  scheduleShape()
+}
+
+/** 空间导航：按屏幕位置找那个方向上最近的一张卡，和看起来的布局一致 */
+function padMove (dir) {
+  const list = padList()
+  if (!list.length) return
+  if (!PAD.focusEl || !list.includes(PAD.focusEl)) { padShowFocus(list[0]); return }
+  const cur = PAD.focusEl.getBoundingClientRect()
+  const cx = cur.left + cur.width / 2
+  const cy = cur.top + cur.height / 2
+  let best = null
+  let bestScore = Infinity
+  for (const el of list) {
+    if (el === PAD.focusEl) continue
+    const r = el.getBoundingClientRect()
+    if (r.width < 2) continue
+    const dx = r.left + r.width / 2 - cx
+    const dy = r.top + r.height / 2 - cy
+    let prim
+    let sec
+    if (dir === 'left') { if (dx > -cur.width * .3) continue; prim = -dx; sec = Math.abs(dy) }
+    else if (dir === 'right') { if (dx < cur.width * .3) continue; prim = dx; sec = Math.abs(dy) }
+    else if (dir === 'up') { if (dy > -cur.height * .3) continue; prim = -dy; sec = Math.abs(dx) }
+    else { if (dy < cur.height * .3) continue; prim = dy; sec = Math.abs(dx) }
+    if (sec > prim * 1.8 + 60) continue
+    const score = prim + sec * 1.2
+    if (score < bestScore) { bestScore = score; best = el }
+  }
+  if (best) padShowFocus(best)
+}
+
+function padEnter (p) {
+  if (PAD.on) return
+  PAD.on = true
+  document.body.classList.add('pad-mode')
+  const hint = $('padHint')
+  if (hint) hint.hidden = false
+  // 进门这一下按住的键先记成旧状态，别立刻当成一次新的确认
+  PAD.prev.clear()
+  for (const k of Object.keys(PAD_BTN)) PAD.prev.set(k, padPressed(p, PAD_BTN[k]))
+  PAD.dir = ''
+  hideAppBubble()
+  hideCtx()
+  PAD.focusEl = null
+  const list = padList()
+  if (list.length) padShowFocus(list[0])
+  toast('手柄模式：A 启动 · B 返回 · 动鼠标退出')
+  scheduleShape()
+}
+
+function padExit () {
+  if (!PAD.on) return
+  PAD.on = false
+  PAD.dir = ''
+  document.body.classList.remove('pad-mode')
+  if (PAD.focusEl) {
+    PAD.focusEl.classList.remove('pad-focus')
+    PAD.focusEl = null
+  }
+  const hint = $('padHint')
+  if (hint) hint.hidden = true
+  scheduleShape()
+}
+
+function padConfirm () {
+  const el = PAD.focusEl || padList()[0]
+  if (!el) return
+  padShowFocus(el)
+  el.click() // 复用鼠标那套：运行中切换窗口、没运行就启动
+}
+
+function padBack () {
+  if (!$('ctx').hidden) { hideCtx(); return }
+  if (libOpen) {
+    closeLib()
+    PAD.focusEl = null
+    const list = padList()
+    if (list.length) padShowFocus(list[0])
+    return
+  }
+  padExit()
+}
+
+function padToggleLib () {
+  if (libOpen) closeLib()
+  else openLib()
+  PAD.focusEl = null
+  const list = padList()
+  if (list.length) padShowFocus(list[0])
+}
+
+/** LB / RB 在「全部 / Steam / Epic / 本地」之间切 */
+function padCyclePlat (d) {
+  const ids = platDefs().map((x) => x.id)
+  if (!ids.length) return
+  let i = ids.indexOf(railSrc)
+  if (i < 0) i = 0
+  railSrc = ids[(i + d + ids.length) % ids.length]
+  renderRails()
+  PAD.focusEl = null
+  const list = padList()
+  if (list.length) padShowFocus(list[0])
+  const def = PLAT_DEFS.find((x) => x.id === railSrc)
+  toast(def ? def.label : '全部游戏')
+}
+
+/** 每帧读一次手柄状态；没有手柄 / 不在桌面层就什么都不做 */
+function padTick () {
+  // 桌面层被隐藏时（window.hide()）绝不接管手柄，否则按 A 会在看不见的界面里乱启动
+  if (!padEnabled || !S || !S.isOwner || !navigator.getGamepads || DND.active) return
+  if (document.hidden) { if (PAD.on) padExit(); return }
+  const pads = navigator.getGamepads()
+  let p = null
+  for (const g of pads) {
+    if (g && g.connected) { p = g; break }
+  }
+  if (!p) {
+    if (PAD.on) padExit()
+    return
+  }
+  if (PAD.on && !padDesktopFront()) { padExit(); return }
+
+  const ax = p.axes[0] || 0
+  const ay = p.axes[1] || 0
+  let dir = ''
+  if (Math.abs(ax) > .55 || Math.abs(ay) > .55) {
+    dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : (ay > 0 ? 'down' : 'up')
+  }
+
+  if (!PAD.on) {
+    let act = !!dir
+    if (!act) {
+      for (let i = 0; i < 16 && !act; i++) act = padPressed(p, i)
+    }
+    if (!act) return
+    if (!padDesktopFront()) return
+    padEnter(p)
+    return
+  }
+
+  const now = performance.now()
+  if (!dir) {
+    if (padPressed(p, PAD_BTN.LEFT)) dir = 'left'
+    else if (padPressed(p, PAD_BTN.RIGHT)) dir = 'right'
+    else if (padPressed(p, PAD_BTN.UP)) dir = 'up'
+    else if (padPressed(p, PAD_BTN.DOWN)) dir = 'down'
+  }
+  if (dir) {
+    // 按住不放：先停 400ms 再以 120ms 连发，跟 PS5 的列表滚动一个手感
+    if (dir !== PAD.dir) {
+      PAD.dir = dir
+      PAD.nextAt = now + 400
+      padMove(dir)
+    } else if (now >= PAD.nextAt) {
+      PAD.nextAt = now + 120
+      padMove(dir)
+    }
+  } else {
+    PAD.dir = ''
+  }
+
+  const edge = (name) => {
+    const is = padPressed(p, PAD_BTN[name])
+    const was = !!PAD.prev.get(name)
+    PAD.prev.set(name, is)
+    return is && !was
+  }
+  if (edge('A')) padConfirm()
+  if (edge('B')) padBack()
+  if (edge('X')) padToggleLib()
+  if (edge('Y')) { toast('设置'); aura('openSettings') }
+  if (edge('LB')) padCyclePlat(-1)
+  if (edge('RB')) padCyclePlat(1)
+  if (edge('LT')) { aura('player', 'prev'); toast('上一首') }
+  if (edge('RT')) { aura('player', 'next'); toast('下一首') }
+  if (edge('VIEW')) { aura('showDesktop'); toast('显示桌面') }
+  if (edge('MENU')) toggleDevPop('out')
+}
+
+function startPadWatch () {
+  const step = () => {
+    requestAnimationFrame(step)
+    try { padTick() } catch (err) { reportErr('pad', err) }
+  }
+  requestAnimationFrame(step)
+
+  // 「移动鼠标就恢复原来」：真的动了才算，静止时系统也会偶尔补 mousemove(0,0)
+  document.addEventListener('mousemove', (e) => {
+    if (!PAD.on) return
+    if (!e.movementX && !e.movementY) return
+    padExit()
+  }, { passive: true })
+  document.addEventListener('pointerdown', () => { if (PAD.on) padExit() }, true)
+  document.addEventListener('keydown', () => { if (PAD.on) padExit() }, true)
+  window.addEventListener('blur', () => { if (PAD.on) padExit() })
+}
+
 /* ---------------------------------------------------------------- 提示 */
 
 let toastTimer = null
@@ -1508,7 +1960,7 @@ async function boot () {
   document.addEventListener('pointerdown', onRailDown, true)
 
   $('dockLib').addEventListener('click', openLib)
-  $('dockSet').addEventListener('click', () => window.aura.openSettings())
+  $('dockSet').addEventListener('click', () => aura('openSettings'))
   $('dockHide').addEventListener('click', () => window.aura.hide())
 
   $('libBack').innerHTML = svg('chevL')
@@ -1534,8 +1986,8 @@ async function boot () {
     if (!$('ctx').hidden) hideCtx()
   }, { passive: true })
 
-  $('libEmptyBtn').addEventListener('click', () => window.aura.openSettings())
-  $('railEmptyBtn').addEventListener('click', () => window.aura.openSettings())
+  $('libEmptyBtn').addEventListener('click', () => aura('openSettings'))
+  $('railEmptyBtn').addEventListener('click', () => aura('openSettings'))
 
   $('ctxLaunch').addEventListener('click', () => ctxAction('launch'))
   $('ctxReveal').addEventListener('click', () => ctxAction('reveal'))
@@ -1595,8 +2047,22 @@ async function boot () {
   window.addEventListener('resize', hideCtx)
 
   $('pPlay').addEventListener('click', togglePlay)
-  $('pPrev').addEventListener('click', () => window.aura.player('prev'))
-  $('pNext').addEventListener('click', () => window.aura.player('next'))
+  $('pPrev').addEventListener('click', () => {
+    if (!S.track) { openListen1(); return }
+    aura('player', 'prev')
+  })
+  $('pNext').addEventListener('click', () => {
+    if (!S.track) { openListen1(); return }
+    aura('player', 'next')
+  })
+  // 没在放歌时，左下角整块就是 Listen1 的快捷入口（点封面 / 歌名都行）
+  $('player').addEventListener('click', (e) => {
+    if (S.track) return
+    if (e.target.closest && e.target.closest('.cc-keys, .cc-progress')) return
+    openListen1()
+  })
+
+  startPadWatch()
 
   window.aura.onConfig((p) => {
     const prevId = S.track ? S.track.id : null
@@ -1725,7 +2191,7 @@ async function boot () {
 }
 
 function nextTrack () {
-  window.aura.player('next')
+  aura('player', 'next')
 }
 
 boot().catch((err) => {

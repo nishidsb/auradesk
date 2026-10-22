@@ -56,7 +56,11 @@ Object.assign(window.aura, {
   setDev: (flow, id) => calls.push(['setDev', flow, id]),
   onVolume: (cb) => listeners.vol.push(cb),
   onDevs: (cb) => listeners.devs.push(cb),
-  showDesktop: () => calls.push(['desk'])
+  showDesktop: () => calls.push(['desk']),
+  openListen1: async () => { calls.push(['listen1']); return { ok: true } },
+  setGameOrder: (ids) => calls.push(['order', ids && ids.length]),
+  ignoreMouse: (on) => calls.push(['ignore', on]),
+  fgInfo: async () => null
 })
 try {
   window.eval(fs.readFileSync(path.join(root, 'src/renderer/overlay/app.js'), 'utf8'))
@@ -71,7 +75,7 @@ setTimeout(async () => {
   const dock = d.getElementById('dock')
   check('侧边栏存在且贴一侧', !dock.hidden && dock.dataset.side === 'left', dock.dataset.side)
   const btns = d.querySelectorAll('#dock .dock-btn')
-  check('侧栏只有一侧，4 个按钮（库/伴侣/设置/隐藏）', btns.length === 4, btns.length)
+  check('侧栏只有一侧，6 个按钮（库/设置/隐藏/输出/输入/显示桌面）', btns.length === 6, btns.length)
   check('侧栏挂在左侧图标列里', dock.parentElement.id === 'iconsL', dock.parentElement.id)
   check('游戏库默认收起', d.getElementById('library').hidden)
   check('播放器标题', d.getElementById('pTitle').textContent === '夜に駆ける', d.getElementById('pTitle').textContent)
@@ -155,9 +159,9 @@ setTimeout(async () => {
   d.getElementById('library').click()
   check('点空白处也能回到桌面', d.getElementById('library').hidden)
 
-  console.log('\n--- 触屏热区（setShape） ---')
-  const shape = window.__lastShape
-  check('启动后上报了热区', Array.isArray(shape) && shape.length > 0, JSON.stringify(shape))
+  console.log('\n--- 输入热区（动态穿透） ---')
+  const shape = window.__hotRects
+  check('启动后算出了热区', Array.isArray(shape) && shape.length > 0, JSON.stringify(shape))
   // jsdom 不做布局，getBoundingClientRect 被 mock 成 300x10，
   // 这里只验证热区数量 = 可见 [data-hot] 元素数量、且坐标合法
   const hotEls = [...d.querySelectorAll('[data-hot]')].filter((el) => !el.closest('[hidden]'))
@@ -166,11 +170,11 @@ setTimeout(async () => {
   // 打开库 → 整窗热区（scheduleShape 走 rAF，等一拍再断言）
   d.getElementById('dockLib').click()
   await new Promise((r) => setTimeout(r, 40))
-  const libShape = window.__lastShape
+  const libShape = window.__hotRects
   check('库打开后热区=整窗', libShape && libShape.length === 1 && libShape[0].width >= window.innerWidth, JSON.stringify(libShape))
   d.getElementById('libBack').click()
   await new Promise((r) => setTimeout(r, 40))
-  check('关库后热区恢复分块', window.__lastShape && window.__lastShape.length > 1, window.__lastShape && window.__lastShape.length)
+  check('关库后热区恢复分块', window.__hotRects && window.__hotRects.length > 1, window.__hotRects && window.__hotRects.length)
 
   console.log('\n--- 拖动进度条（Listen1 直播） ---')
   calls.length = 0
@@ -190,6 +194,46 @@ setTimeout(async () => {
   })
   const after = d.getElementById('tCur').textContent
   check('seek 后旧位置推送不会把进度拽回去', after !== '1:00', before + ' → ' + after)
+
+  console.log('\n--- 播放控制与 Listen1 入口 ---')
+  check('上一首/播放/下一首都在左下播放器里',
+    !!d.querySelector('#player #pPrev') && !!d.querySelector('#player #pPlay') && !!d.querySelector('#player #pNext'))
+  check('屏幕中间不再有独立控制条', !d.getElementById('ctrl'))
+  // 没有在放的歌 → 整块就是 Listen1 的入口
+  window.__onSmtc({ track: null, playback: { time: 0, duration: 0, playing: false } })
+  await new Promise((r) => setTimeout(r, 20))
+  check('没歌时显示为可点击的 Listen1 入口', d.getElementById('player').classList.contains('is-empty'),
+    d.getElementById('pArtist').textContent)
+  calls.length = 0
+  d.getElementById('pPlay').click()
+  await new Promise((r) => setTimeout(r, 20))
+  check('空状态点播放 → 打开 Listen1', calls.some((c) => c[0] === 'listen1'), JSON.stringify(calls))
+  calls.length = 0
+  d.getElementById('player').dispatchEvent(new window.MouseEvent('click', { bubbles: true }))
+  await new Promise((r) => setTimeout(r, 20))
+  check('空状态点整块 → 打开 Listen1', calls.some((c) => c[0] === 'listen1'), JSON.stringify(calls))
+
+  console.log('\n--- 悬停气泡（任何软件都有） ---')
+  const tileNoApp = [...d.querySelectorAll('.rail-grid .tile')].find((t) => t.dataset.id !== 'g1')
+  tileNoApp.dispatchEvent(new window.MouseEvent('pointerenter', { bubbles: false }))
+  await new Promise((r) => setTimeout(r, 20))
+  const bub = d.getElementById('appBubble')
+  check('没运行的卡片也有气泡', !!bub)
+  check('气泡带「点击启动」提示', bub && /点击启动/.test(bub.querySelector('.bubble-state').textContent),
+    bub && bub.querySelector('.bubble-state').textContent)
+  check('气泡里始终有一层兜底画面', bub && !!bub.querySelector('.bubble-fallback'))
+
+  console.log('\n--- 拖拽排序：空格占位 + 让位动画 ---')
+  const dragTile = d.querySelector('.rail-grid .tile')
+  dragTile.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, button: 0 }))
+  window.dispatchEvent(new window.MouseEvent('pointermove', { bubbles: true, clientX: 60, clientY: 90 }))
+  await new Promise((r) => setTimeout(r, 40))
+  check('拖起来后原位出现虚线空格', !!d.querySelector('.tile-hole'))
+  check('被拖的卡从原位移走（不再占格子）', !dragTile.isConnected)
+  window.dispatchEvent(new window.MouseEvent('pointerup', { bubbles: true, clientX: 60, clientY: 90 }))
+  await new Promise((r) => setTimeout(r, 40))
+  check('松手后空格消失', !d.querySelector('.tile-hole'))
+  check('松手后卡片回到栏里', !!d.querySelector('.rail-grid .tile'))
 
   console.log('\n报错 :', errors.length ? '\n  ' + errors.join('\n  ') : '无')
   console.log(fail ? `\n${fail} 项失败` : '\n全部通过')

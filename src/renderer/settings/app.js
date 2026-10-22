@@ -128,10 +128,11 @@ function renderDisplay () {
           <button data-rows="4" class="${railN === 4 ? 'on' : ''}">大</button>
         </div>
       </div>
-      ${toggleRow('播放器（控制中心）', '显示 Listen1 当前曲目与进度', ui.showPlayer !== false, 'ui.showPlayer')}
+      ${toggleRow('左下角播放器', '显示 Listen1 当前曲目与进度，上一首/播放/下一首都在同一块面板里；没在放歌时点它直接打开 Listen1', ui.showPlayer !== false, 'ui.showPlayer')}
       ${toggleRow('时钟', '右下角时间与日期', ui.showClock !== false, 'ui.showClock')}
       ${toggleRow('歌词', '本地 .lrc 优先，没有就按歌手 + 歌名联网找（Listen1 放的歌也有）', ui.showLyrics !== false, 'ui.showLyrics')}
       ${toggleRow('低配模式', '关掉模糊与动效，集显 / 多屏 4K 掉帧时打开', !!ui.lowFx, 'ui.lowFx')}
+      ${toggleRow('手柄模式', '桌面层在前面时，一动手柄自动接管：方向键/左摇杆选卡片，A 启动、B 返回；一移动鼠标就恢复', ui.gamepad !== false, 'ui.gamepad')}
     </div>
 
     <div class="card">

@@ -39,5 +39,10 @@ contextBridge.exposeInMainWorld('aura', {
   audioDevs: () => ipcRenderer.invoke('overlay:audio-devs'),
   setDev: (flow, id) => ipcRenderer.send('overlay:set-dev', flow, id),
   onDevs: (cb) => ipcRenderer.on('overlay:audio-devs', (_e, s) => cb(s)),
-  showDesktop: () => ipcRenderer.send('overlay:show-desktop')
+  showDesktop: () => ipcRenderer.send('overlay:show-desktop'),
+  // 播放器空状态 → 直接打开 Listen1
+  openListen1: () => ipcRenderer.invoke('overlay:open-listen1'),
+  // 前台窗口（手柄模式只在桌面层前面时才接管）
+  fgInfo: () => ipcRenderer.invoke('overlay:fg'),
+  onFg: (cb) => ipcRenderer.on('overlay:fg', (_e, f) => cb(f))
 })

@@ -78,6 +78,7 @@ let retryTimer = null
 let latestWindows = []
 let latestProcs = []
 let latestApps = {} // gameId -> { h, min, fg } 或 { h: null, tray: true }
+let latestFg = null // 当前前台窗口 { pn, t }，手柄模式据此判断「桌面在不在前面」
 let latestVol = { v: null, m: false }
 let latestDevs = { out: [], in: [], cur: '', curIn: '' }
 let deps = { broadcastAll: () => {} }
@@ -158,6 +159,7 @@ function stop () {
 }
 
 let lastWinSig = ''
+let lastFgSig = ''
 function onHelperLine (line) {
   let msg
   try { msg = JSON.parse(line) } catch {
@@ -175,6 +177,15 @@ function onHelperLine (line) {
     latestProcs = Array.isArray(msg.procs) ? msg.procs : []
     rebuildApps()
     deps.broadcastAll('overlay:app-state', latestApps)
+    // 前台窗口：桌面层在最前面时手柄才接管（别在别人打游戏时抢手柄）
+    const fgw = latestWindows.find((w) => w.fg) || null
+    const fg = fgw ? { pn: fgw.pn || '', t: fgw.t || '' } : null
+    const fgSig = fg ? fg.pn + '|' + fg.t : ''
+    if (fgSig !== lastFgSig) {
+      lastFgSig = fgSig
+      latestFg = fg
+      deps.broadcastAll('overlay:fg', latestFg)
+    }
     // 边缘任务条：所有运行中窗口的轻量列表（1.5s 一次，渲染层做签名去重）
     deps.broadcastAll('edgebar:win-list', latestWindows.map((w) => ({
       h: w.h, t: w.t, pn: w.pn, min: !!w.min, fg: !!w.fg
@@ -259,6 +270,7 @@ function windowAlive (h) {
 
 function registerIpc () {
   ipcMain.handle('overlay:app-state', () => latestApps)
+  ipcMain.handle('overlay:fg', () => latestFg)
   ipcMain.handle('overlay:window-shot', (_e, hwnd) => {
     const h = Number(hwnd)
     if (!Number.isFinite(h) || h <= 0) return { ok: false, err: 'bad hwnd' }
@@ -322,6 +334,7 @@ module.exports = {
   // 桌面状态与动作（供内部与调试使用）
   get latestWindows () { return latestWindows },
   get latestApps () { return latestApps },
+  get latestFg () { return latestFg },
   toggleByHandle (h) {
     const n = Math.trunc(Number(h))
     if (!Number.isFinite(n) || n <= 0 || n > 0x7fffffff) return false

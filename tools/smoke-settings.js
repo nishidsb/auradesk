@@ -42,7 +42,7 @@ setTimeout(async () => {
   check('显示器列表 3 项', d.querySelectorAll('.disp-item').length === 3, d.querySelectorAll('.disp-item').length)
   check('壁纸选项 7 个（跟随桌面+5 预设+本地）', d.querySelectorAll('.wall-chip').length === 7, d.querySelectorAll('.wall-chip').length)
   const sws = d.querySelectorAll('.sw').length
-  check('组件开关 7 项', sws === 7, sws)
+  check('组件开关 8 项（含手柄模式）', sws === 8, sws)
   check('侧边栏固定在左侧（不再有位置选项）', d.querySelectorAll('#dockSide button').length === 0)
   check('不再有左右分栏的卡片分配', d.querySelectorAll('.ass-row').length === 0)
 

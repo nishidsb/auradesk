@@ -1398,6 +1398,8 @@ function setupLauncher () {
   })
   // 前台窗口：手柄模式只在「桌面在前面」时才接管，打游戏时绝不抢手柄
   on('onFg', (f) => { lastFg = f || null })
+  // 手柄归属屏（鼠标在哪块屏，手柄就归那块屏处理）
+  on('onPadHost', (k) => { if (S && k) S.padHost = k })
 
   // 初始状态
   const st = call('appState')
@@ -1700,6 +1702,19 @@ const PAD_BTN = {
 
 let padEnabled = true
 
+/** 原始输入探针：设备识别到了、但按键完全没反应时，靠这条日志区分
+ *  「Chromium 读不到按键」（Steam Input 独占 / 手柄 profile）与「读到了但判定不让接管」 */
+let padRawAt = 0
+function padRawLog (p, dir) {
+  const now = Date.now()
+  if (now - padRawAt < 3000) return
+  padRawAt = now
+  const names = []
+  for (const k of Object.keys(PAD_BTN)) if (padPressed(p, PAD_BTN[k])) names.push(k)
+  padLog('收到输入: ' + (names.join('+') || '—') + (dir ? ' 摇杆=' + dir : '') +
+    ' mapping=' + (p.mapping || '?') + ' 处理=' + padCanHost())
+}
+
 const PAD = {
   on: false,
   padId: '',
@@ -1874,10 +1889,21 @@ function padCyclePlat (d) {
   toast(def ? def.label : '全部游戏')
 }
 
-/** 每帧读一次手柄状态；没有手柄 / 不在桌面层就什么都不做 */
+/** 手柄由哪块屏处理：鼠标所在的那块（主进程广播）。不能再用 isOwner ——
+ *  卡片条放在副屏时 isOwner 恒 false，手柄轮询会被整段跳过（按了毫无反应）。 */
+function padCanHost () {
+  if (!S) return false
+  const host = S.padHost
+  if (host) return S.key === host
+  return !!S.isOwner
+}
+
+/** 每帧读一次手柄状态；没有手柄 / 不是归属屏就什么都不做 */
 function padTick () {
   // 桌面层被隐藏时（window.hide()）绝不接管手柄，否则按 A 会在看不见的界面里乱启动
-  if (!padEnabled || !S || !S.isOwner || !navigator.getGamepads || DND.active) return
+  if (!padEnabled || !navigator.getGamepads || DND.active) return
+  // 归属切到别的屏了（鼠标挪走）：本屏立刻退出，别让两块屏各留一份手柄模式
+  if (!padCanHost()) { if (PAD.on) padExit(); return }
   if (document.hidden) { if (PAD.on) padExit(); return }
   const pads = navigator.getGamepads()
   let p = null
@@ -1902,11 +1928,13 @@ function padTick () {
     dir = Math.abs(ax) > Math.abs(ay) ? (ax > 0 ? 'right' : 'left') : (ay > 0 ? 'down' : 'up')
   }
 
+  let act = !!dir
+  if (!act) {
+    for (let i = 0; i < 16 && !act; i++) act = padPressed(p, i)
+  }
+  if (act) padRawLog(p, dir)
+
   if (!PAD.on) {
-    let act = !!dir
-    if (!act) {
-      for (let i = 0; i < 16 && !act; i++) act = padPressed(p, i)
-    }
     if (!act) return
     if (!padDesktopFront()) return
     padEnter(p)
@@ -1966,12 +1994,14 @@ function padDiag (pads) {
   padDiagAt = now
   const ids = [...(pads || [])].filter(Boolean).map((g) => g.id).join(' | ')
   const f = lastFg
-  const sig = [ids || '无', padEnabled, !!(S && S.isOwner), document.hidden, f ? f.pn : '', f ? !!f.game : '', f ? !!f.full : ''].join('|')
+  const sig = [ids || '无', padEnabled, !!(S && S.isOwner), S && S.padHost, S && S.key, document.hidden, f ? f.pn : '', f ? !!f.game : '', f ? !!f.full : ''].join('|')
   if (sig === padDiagSig) return
   padDiagSig = sig
   padLog('设备=' + (ids || '无') +
     ' · 开关=' + padEnabled +
-    ' · owner=' + !!(S && S.isOwner) +
+    ' · 本屏=' + (S ? S.key : '?') + (S && S.isOwner ? '(owner)' : '') +
+    ' · 手柄屏=' + ((S && S.padHost) || '未定') +
+    ' · 处理=' + padCanHost() +
     ' · hidden=' + document.hidden +
     ' · 前台=' + (f ? (f.pn || '?') + (f.game ? '[游戏]' : '') + (f.full ? '[全屏]' : '') : '空') +
     ' · 接管=' + padDesktopFront())
@@ -1989,7 +2019,15 @@ function startPadWatch () {
   step()
 
   // 「移动鼠标就恢复原来」：真的动了才算，静止时系统也会偶尔补 mousemove(0,0)
+  let padHereAt = 0
   document.addEventListener('mousemove', (e) => {
+    // 鼠标出现在这块屏上 → 把「手柄归属屏」抢过来（多屏只让一块屏处理，
+    // 否则按一次 A 会被两块屏各执行一遍）。限频，别把 IPC 打满。
+    const now = Date.now()
+    if (S && S.padHost !== S.key && now - padHereAt > 800) {
+      padHereAt = now
+      try { window.aura.padHere() } catch {}
+    }
     if (!PAD.on) return
     if (!e.movementX && !e.movementY) return
     padExit()

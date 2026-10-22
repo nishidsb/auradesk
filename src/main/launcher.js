@@ -186,15 +186,19 @@ function onHelperLine (line) {
     // 只给 pn/t 时渲染层没法区分「桌面」和「浏览器/游戏」，只能白名单放行 explorer，
     // 于是任何窗口在前台（浏览器、微信…）都判成「不是桌面」→ 手柄插上毫无反应。
     // 所以这里直接算好两个语义标记：game（前台是游戏卡窗口）/ full（前台全屏）
+    // 「游戏」必须同时是全屏：窗口化的程序（聊天/浏览器/IDE，哪怕它恰好也在库里）
+    // 根本不会独占手柄，判成游戏只会让手柄永远不接管
     const fgw = latestWindows.find((w) => w.fg) || null
+    const full = isFullWindow(fgw)
     const fg = fgw
-      ? { pn: fgw.pn || '', t: fgw.t || '', h: fgw.h, game: isGameWindow(fgw), full: isFullWindow(fgw) }
+      ? { pn: fgw.pn || '', t: fgw.t || '', h: fgw.h, game: isGameWindow(fgw) && full, full }
       : null
     const fgSig = fg ? fg.pn + '|' + fg.t + '|' + fg.game + '|' + fg.full : ''
     if (fgSig !== lastFgSig) {
       lastFgSig = fgSig
       latestFg = fg
       deps.broadcastAll('overlay:fg', latestFg)
+      log('[fg] 前台=' + (fg ? `${fg.pn} game=${fg.game} full=${fg.full} h=${fg.h} 卡=${fgCardId(fgw)}` : '空（桌面）'))
     }
     // 边缘任务条：所有运行中窗口的轻量列表（1.5s 一次，渲染层做签名去重）
     deps.broadcastAll('edgebar:win-list', latestWindows.map((w) => ({

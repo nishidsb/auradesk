@@ -150,6 +150,44 @@ function primaryKey () {
   return displayKey(p)
 }
 
+/** 「主」屏 = 真的建了界面、且最靠左上的那块屏。
+ *  不能直接用 primaryKey()：用户完全可以把卡片条放在副屏（主屏让给游戏 / 浏览器），
+ *  这时窗口 key 永远不等于主屏 key → isOwner 恒 false，
+ *  结果是手柄轮询整段被跳过（按手柄毫无反应）、音乐也不在这块屏播。 */
+function ownerKey () {
+  const keys = [...overlayWins.keys()].filter((k) => k !== 'demo')
+  if (!keys.length) return primaryKey()
+  let best = keys[0]
+  let bestScore = Infinity
+  for (const d of screen.getAllDisplays()) {
+    const k = displayKey(d)
+    if (!keys.includes(k)) continue
+    const score = d.bounds.y * 100000 + d.bounds.x
+    if (score < bestScore) { bestScore = score; best = k }
+  }
+  return best
+}
+
+/** 手柄归属屏：鼠标所在的那块屏。多屏时只让一块屏处理手柄，
+ *  否则一次按键会被两个窗口各执行一遍（启动两次、翻两格）。 */
+function padHostKey () {
+  try {
+    const pt = screen.getCursorScreenPoint()
+    const k = displayKey(screen.getDisplayNearestPoint(pt))
+    if (overlayWins.has(k)) return k
+  } catch {}
+  return ownerKey()
+}
+
+let lastPadHost = ''
+function tickPadHost () {
+  const k = padHostKey()
+  if (k === lastPadHost) return
+  lastPadHost = k
+  broadcast('overlay:pad-host', k)
+  log('[pad] 手柄归属屏 → ' + k)
+}
+
 function getTrack () {
   const cfg = store.get().global
   if (cfg.musicSource === 'smtc') {
@@ -271,7 +309,8 @@ function payloadForKey (key) {
     playback: liveSnap
       ? { time: liveSnap.position, duration: liveSnap.duration, playing: liveSnap.playing, trackId: 'smtc' }
       : { ...playback, trackId: track ? track.id : null },
-    isOwner: key === primaryKey() || key === 'demo',
+    isOwner: key === ownerKey() || key === 'demo',
+    padHost: padHostKey(),
     widgets: cfg.global.widgetIds || []
   }
 }
@@ -744,6 +783,10 @@ app.whenReady().then(() => {
   log('[boot] 显示器: ' + JSON.stringify(screen.getAllDisplays().map((d) => ({ w: d.bounds.width, h: d.bounds.height, primary: d.id === screen.getPrimaryDisplay().id }))))
   migratePrimaryOnly()
   buildOverlays()
+  // 手柄归属屏：鼠标挪到哪块屏，手柄就归那块屏的窗口处理（多屏不能同时处理，
+  // 否则按一次 A 会启动两次）。渲染层 mousemove 会即时上报，这里只做兜底轮询。
+  tickPadHost()
+  setInterval(tickPadHost, 800)
   /** 向所有覆盖层 + 边缘任务条广播（伴侣工具执行结果也要发给卡片刷新状态） */
   const broadcastAll = (ch, data) => {
     for (const [, w] of overlayWins) {
@@ -888,6 +931,16 @@ ipcMain.on('overlay:ignore-mouse', (e, on) => {
   const win = overlayWins.get(winKey.get(e.sender.id))
   if (!win || win.isDestroyed()) return
   try { win.setIgnoreMouseEvents(!!on, { forward: !!on }) } catch {}
+})
+
+/* 手柄归属：渲染层收到真实 mousemove 就上报「我这边有鼠标」，
+   比主进程 800ms 轮询光标位置更跟手（鼠标刚移到副屏，手柄马上归副屏） */
+ipcMain.on('overlay:pad-here', (e) => {
+  const key = winKey.get(e.sender.id)
+  if (!key || key === 'demo') return
+  if (key === lastPadHost) return
+  lastPadHost = key
+  broadcast('overlay:pad-host', key)
 })
 
 /* 渲染层未捕获异常：boot 挂掉 / 按钮没绑上这类问题，只有这里能看到 */

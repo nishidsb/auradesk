@@ -1695,10 +1695,18 @@ let padEnabled = true
 
 const PAD = {
   on: false,
+  padId: '',
   prev: new Map(),
   dir: '',
   nextAt: 0,
   focusEl: null
+}
+
+/** 手柄相关诊断写进 main.log（[renderer] 前缀），实物调试只看日志就够 */
+function padLog (msg) {
+  try {
+    if (window.aura && window.aura.reportError) window.aura.reportError('pad', '[pad] ' + msg, '')
+  } catch {}
 }
 
 function padPressed (p, i) {
@@ -1777,12 +1785,14 @@ function padEnter (p) {
   PAD.focusEl = null
   const list = padList()
   if (list.length) padShowFocus(list[0])
+  padLog('进入手柄模式（前台=' + (lastFg ? lastFg.pn + '/' + lastFg.t : '桌面') + '）')
   toast('手柄模式：A 启动 · B 返回 · 动鼠标退出')
   scheduleShape()
 }
 
 function padExit () {
   if (!PAD.on) return
+  padLog('退出手柄模式')
   PAD.on = false
   PAD.dir = ''
   document.body.classList.remove('pad-mode')
@@ -1849,7 +1859,12 @@ function padTick () {
   }
   if (!p) {
     if (PAD.on) padExit()
+    if (PAD.padId) { padLog('手柄断开'); PAD.padId = '' }
     return
+  }
+  if (p.id !== PAD.padId) {
+    PAD.padId = p.id
+    padLog('检测到手柄：' + p.id + '（轴 ' + p.axes.length + ' / 键 ' + p.buttons.length + '）')
   }
   if (PAD.on && !padDesktopFront()) { padExit(); return }
 

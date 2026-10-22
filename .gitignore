@@ -15,3 +15,6 @@ Thumbs.db
 
 # 本地临时脚本
 tools/net-test.js
+
+# 临时验证目录（asar 解包核对等）
+.tmp*/

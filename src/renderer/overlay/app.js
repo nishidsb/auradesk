@@ -746,7 +746,7 @@ function makeTile (g, i, quiet) {
    挂在 body 上用 fixed 定位——侧栏是滚动容器，挂卡片里会被 overflow 裁掉 */
 function appStateText (a) {
   if (!a) return ''
-  if (a.tray) return '运行中 · 在托盘'
+  if (a.tray) return '运行中 · 已收进托盘'
   if (a.fg) return '运行中 · 正在前台'
   if (a.min) return '运行中 · 最小化'
   return '运行中 · 在后台'
@@ -775,15 +775,16 @@ function hideAppBubble () {
 function showAppBubble (tile, g) {
   const a = apps[g.id]
   hideAppBubble()
+  // 只有「运行中」才出现小窗口：没在运行就什么都不弹（点击卡片照样能启动）
+  if (!a || (!a.h && !a.tray)) { hoverGame = null; return }
   hoverGame = g
   const r = tile.getBoundingClientRect()
   if (!r.width) return
-  // 所有卡片都有气泡：在跑的给实时画面，没跑的给图标 +「点击启动」，
-  // 抓不到画面的（最小化 / UWP / 托盘驻留）也退到图标，绝不留空壳
+  // 运行中：能截到就给实时画面；最小化 / 托盘 / UWP 截不到就退到图标 + 准确状态
   const art = g.coverUrl || g.coverRemote || g.iconUrl || ''
   const bubble = document.createElement('div')
   bubble.id = 'appBubble'
-  bubble.className = 'app-bubble' + (a && a.fg ? ' live' : '')
+  bubble.className = 'app-bubble' + (a.fg ? ' live' : '')
   bubble.setAttribute('data-hot', '')
   bubble.innerHTML =
     '<div class="bubble-shot-wrap on">' +
@@ -793,7 +794,7 @@ function showAppBubble (tile, g) {
       '<img class="bubble-shot" alt="" draggable="false">' +
       '<img class="bubble-shot alt" alt="" draggable="false">' +
     '</div>' +
-    `<div class="bubble-state">${esc(a ? appStateText(a) : '未运行 · 点击启动')}</div>`
+    `<div class="bubble-state">${esc(appStateText(a))}</div>`
   bubble.style.left = Math.round(r.left + r.width / 2) + 'px'
   bubble.style.top = Math.round(r.top - 6) + 'px'
   // 气泡本身可点 = 打开 / 切换到这个程序（与点卡片同效）
@@ -807,8 +808,8 @@ function showAppBubble (tile, g) {
   document.body.appendChild(bubble)
   scheduleShape()
 
-  // 有窗口句柄才做实时预览（托盘驻留 / 最小化抓不到，只留图标与文字状态）
-  if (!a || a.h == null || !Number.isFinite(Number(a.h))) return
+  // 有窗口句柄才做实时预览（托盘驻留没有句柄，只留图标与文字状态）
+  if (a.h == null || !Number.isFinite(Number(a.h))) return
   const imgs = bubble.querySelectorAll('.bubble-shot')
   let front = imgs[0]
   let lastUrl = ''
@@ -843,12 +844,14 @@ function refreshHoverBubble () {
   if (!hoverGame) return
   const tile = document.querySelector(`.tile[data-id="${CSS.escape(hoverGame.id)}"]`)
   if (!tile) { hoverGame = null; return }
-  const bubble = document.getElementById('appBubble')
   const a = apps[hoverGame.id]
+  // 程序退出了 → 小窗口跟着收起来（运行中才有，不是常驻）
+  if (!a || (!a.h && !a.tray)) { hideAppBubble(); return }
+  const bubble = document.getElementById('appBubble')
   if (!bubble) { showAppBubble(tile, hoverGame); return }
   const st = bubble.querySelector('.bubble-state')
-  if (st) st.textContent = a ? appStateText(a) : '未运行 · 点击启动'
-  bubble.classList.toggle('live', !!(a && a.fg))
+  if (st) st.textContent = appStateText(a)
+  bubble.classList.toggle('live', !!a.fg)
 }
 
 /** 封面 > 程序图标 > 名字色块，三级回退 */

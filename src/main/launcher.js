@@ -12,11 +12,12 @@
 const { ipcMain } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
-const { pathToFileURL } = require('node:url')
 const { spawn } = require('node:child_process')
 const store = require('./store')
 const { unpackedPath } = require('./util')
 const { log } = require('./logger')
+const { matchApps } = require('./match')
+const gameExes = require('./gameExes')
 
 /* 悬停气泡的窗口实时预览：渲染层请求 → 助手 PrintWindow 截图存 PNG → 返回 file:// 地址 */
 const shotReq = new Map() // reqId -> { resolve, timer }
@@ -61,7 +62,10 @@ function onShotReply (msg) {
     } catch {}
     pend.resolve({
       ok: true,
-      url: pathToFileURL(msg.path).href,
+      // 必须走 aura:// 协议：CSP 的 img-src 没有 file:，返回 file:// 会被直接拦掉，
+      // 表现就是「程序明明在运行，悬停却没有小窗口画面」
+      url: 'aura://local/' + encodeURI(msg.path),
+      cached: !!msg.cached,
       w: msg.w, h: msg.h, t: msg.t || ''
     })
   } else {
@@ -209,53 +213,82 @@ function onHelperLine (line) {
 
 /* ------------------------------------------------- 卡片 ↔ 运行窗口匹配 */
 
-/** exe 命中打分：精确路径 > 同名文件 > 进程名，前台 > 后台 > 最小化
- *  管理员权限运行的程序 Get-Process 拿不到 Path（pp 为 null），必须用 pn 兜底 */
-function matchScore (w, cands) {
-  const ppl = w.pp ? w.pp.toLowerCase() : ''
-  const pn = (w.pn || '').toLowerCase()
-  let best = 0
-  for (const c of cands) {
-    let s = 0
-    if (ppl && c === ppl) s = 4
-    else if (ppl && path.basename(c) === path.basename(ppl)) s = 2
-    else if (pn && path.basename(c).replace(/\.exe$/i, '') === pn) s = 2
-    if (s > best) best = s
-  }
-  if (!best) return 0
-  if (w.fg) best += 2
-  if (!w.min) best += 1
-  return best
+/* 匹配算法在 match.js（纯函数、可单测）；这里只负责把库条目变成 exe 候选。
+   Steam/Epic 卡片只有协议地址，必须从 appmanifest 反查安装目录下的 exe，
+   否则「游戏明明在运行，悬停却没有小窗口」。 */
+
+/** Steam/Epic 卡片的 exe 反查：目录只解析一次，结果按 appid 缓存 */
+let steamDirsCache = null
+function steamDirs () {
+  if (steamDirsCache) return steamDirsCache
+  const libs = new Set()
+  try {
+    const steam = require('./sources/steam')
+    for (const r of steam.findRoots()) for (const l of steam.libraryPaths(r)) libs.add(l)
+  } catch { /* 没装 Steam 就是空表，不影响其它卡片 */ }
+  steamDirsCache = [...libs]
+  return steamDirsCache
+}
+
+const steamCandCache = new Map()
+/* 每个 appid 要递归扫安装目录，24 个已装游戏一次扫完 ~340ms 会卡主线程。
+   每轮只查一小批（1.5s 一轮），几轮就补齐，期间卡片先靠标题匹配兜底。 */
+const STEAM_BUDGET = 8
+let steamBudget = STEAM_BUDGET
+function steamCands (appId) {
+  const id = String(appId || '')
+  if (!id) return []
+  if (steamCandCache.has(id)) return steamCandCache.get(id)
+  if (steamBudget <= 0) return []
+  steamBudget--
+  const out = gameExes.exesOfApp(steamDirs(), id)
+  steamCandCache.set(id, out)
+  return out
+}
+
+function isStoreEntry (g) {
+  const t = String(g.target || '')
+  return g.source === 'steam' || g.source === 'epic' ||
+    /^steam:////rungameid///i.test(t) || /^com\.epicgames\.launcher:/i.test(t)
+}
+
+function storeAppId (g) {
+  const t = String(g.target || '')
+  const m = /steam:////rungameid//(/d+)/i.exec(t) || /appName=([^&?/]+)/i.exec(t)
+  return String(g.appId || (m ? m[1] : '') || '')
+}
+
+/** 卡片可用来匹配运行程序的 exe 候选（小写全路径） */
+function entryCands (g) {
+  const out = []
+  if (g.exe) out.push(String(g.exe).toLowerCase())
+  if (g.target && /\.exe$/i.test(g.target)) out.push(String(g.target).toLowerCase())
+  if (!out.length && isStoreEntry(g)) for (const e of steamCands(storeAppId(g))) out.push(e)
+  return out
 }
 
 let lastAppsSig = ''
 
 function rebuildApps () {
-  const map = {}
+  steamBudget = STEAM_BUDGET
   let lib = []
   try { lib = store.get().global.library || [] } catch {}
+
+  const entries = []
   for (const g of lib) {
-    if (g.kind === 'url' || g.kind === 'folder') continue
-    const cands = []
-    if (g.exe) cands.push(String(g.exe).toLowerCase())
-    if (g.target && /\.exe$/i.test(g.target)) cands.push(String(g.target).toLowerCase())
-    if (!cands.length) continue
-    let bestW = null
-    let bestS = 0
-    for (const w of latestWindows) {
-      const s = matchScore(w, cands)
-      if (s > bestS) { bestS = s; bestW = w }
-    }
-    if (bestW) { map[g.id] = { h: bestW.h, min: !!bestW.min, fg: !!bestW.fg }; continue }
-    // 没有窗口但进程在跑（托盘驻留 / 无窗口程序）：标记 tray，点击时不重复启动
-    const baseExe = path.basename(cands[0]).replace(/\.exe$/i, '').toLowerCase()
-    if (baseExe && latestProcs.includes(baseExe)) map[g.id] = { h: null, tray: true }
+    // 协议类（ms-settings: / ms-screenclip:）没有可执行文件，也没有可匹配的窗口
+    if (!isStoreEntry(g) && (g.kind === 'url' || g.kind === 'folder')) continue
+    entries.push({ id: g.id, name: g.name, cands: entryCands(g) })
   }
+
+  const { map, orphans } = matchApps(entries, latestWindows, latestProcs)
   latestApps = map
   const sig = JSON.stringify(map)
   if (sig !== lastAppsSig) {
     lastAppsSig = sig
     log('[scan] 卡片运行状态映射: ' + (sig === '{}' ? '（空——没有任何卡片匹配到运行中的程序）' : sig))
+    // 有窗口却没人认领 = 匹配盲区，直接点名，省得下次再靠猜
+    if (orphans.length) log('[scan] 运行中但没对应卡片: ' + orphans.join(' ;; '))
   }
 }
 

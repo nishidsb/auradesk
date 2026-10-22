@@ -49,5 +49,17 @@ for (const [name, pl, js] of PAGES) {
   if (keyClash.length) console.log(`    · 提示：${name} 顶层与桥接键同名（属性名，不致命）：${keyClash.join(', ')}`)
 }
 
+console.log('\n--- 本地图片地址协议 ---')
+{
+  // CSP 里 img-src 只放行 'self' aura: data: blob: https:，没有 file:
+  // 截图曾经返回 file://，于是「运行中却没有小窗口画面」——这里钉死
+  const launcher = fs.readFileSync(path.join(ROOT, 'src', 'main', 'launcher.js'), 'utf8')
+  check(launcher.includes('aura://local/') && !launcher.includes('pathToFileURL(msg.path)'),
+    '窗口截图走 aura:// 协议（file:// 会被 CSP 拦掉）')
+  const html = fs.readFileSync(path.join(ROOT, 'src/renderer/overlay/index.html'), 'utf8')
+  check(/img-src[^;]*aura:/.test(html) && !/img-src[^;]*file:/.test(html),
+    'overlay 的 CSP 确实没有放行 file:')
+}
+
 console.log(fail ? `\n${fail} 项失败` : '\n全局名检查通过')
 process.exit(fail ? 1 : 0)

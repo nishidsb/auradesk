@@ -218,15 +218,31 @@ setTimeout(async () => {
   await new Promise((r) => setTimeout(r, 20))
   check('空状态点整块 → 打开 Listen1', calls.some((c) => c[0] === 'listen1'), JSON.stringify(calls))
 
-  console.log('\n--- 悬停气泡（任何软件都有） ---')
-  const tileNoApp = [...d.querySelectorAll('.rail-grid .tile')].find((t) => t.dataset.id !== 'g1')
+  console.log('\n--- 悬停小窗口（只在运行中出现） ---')
+  // 指定一张卡「正在运行」，其余都当没运行
+  const runTile = d.querySelector('.rail-grid .tile')
+  const runId = runTile.dataset.id
+  listeners.apps.forEach((cb) => cb({ [runId]: { h: 101, min: false, fg: true } }))
+  await new Promise((r) => setTimeout(r, 30))
+
+  const tileNoApp = [...d.querySelectorAll('.rail-grid .tile')].find((t) => t.dataset.id !== runId)
   tileNoApp.dispatchEvent(new window.MouseEvent('pointerenter', { bubbles: false }))
-  await new Promise((r) => setTimeout(r, 20))
+  await new Promise((r) => setTimeout(r, 30))
+  check('没运行的卡片不弹小窗口', !d.getElementById('appBubble'))
+
+  const tileRun = d.querySelector(`.rail-grid .tile[data-id="${runId}"]`)
+  tileRun.dispatchEvent(new window.MouseEvent('pointerenter', { bubbles: false }))
+  await new Promise((r) => setTimeout(r, 30))
   const bub = d.getElementById('appBubble')
-  check('没运行的卡片也有气泡', !!bub)
-  check('气泡带「点击启动」提示', bub && /点击启动/.test(bub.querySelector('.bubble-state').textContent),
+  check('运行中的卡片弹出小窗口', !!bub)
+  check('气泡显示「运行中」状态', bub && /运行中/.test(bub.querySelector('.bubble-state').textContent),
     bub && bub.querySelector('.bubble-state').textContent)
-  check('气泡里始终有一层兜底画面', bub && !!bub.querySelector('.bubble-fallback'))
+  check('气泡里有兜底画面（截不到实时画面也不留空壳）', bub && !!bub.querySelector('.bubble-fallback'))
+
+  // 程序退出：小窗口自己收起来
+  listeners.apps.forEach((cb) => cb({}))
+  await new Promise((r) => setTimeout(r, 30))
+  check('程序退出后小窗口消失', !d.getElementById('appBubble'))
 
   console.log('\n--- 拖拽排序：空格占位 + 让位动画 ---')
   const dragTile = d.querySelector('.rail-grid .tile')

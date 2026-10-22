@@ -7,9 +7,11 @@
  * 现在可以用 tools/check-match.js 拿真实库数据直接跑断言。
  *
  * 三级匹配，逐级兜底，且一个窗口只归一张卡：
- *   1) exe 精确路径 / 同名 exe / 进程名
+ *   1) exe 精确路径 / 同目录同名 exe / 进程名（pp 拿不到时）
  *   2) 窗口标题（Steam/Epic 卡片没有 exe，只能靠它；浏览器标题不参与，避免误判）
  *   3) 只有进程没有窗口（托盘驻留 / 后台）→ 仍算运行中，标记 tray
+ *      但必须满足「exe 名本库唯一 + 非通用名 + 非系统目录」，否则宁可不报：
+ *      unitycrashhandler64.exe 这种共享崩溃处理器会让所有 Unity 游戏一起「运行中」
  */
 
 /** 名字归一化：去空格/标点/大小写差异，中文保留 */
@@ -25,8 +27,22 @@ const SYS_PN = /^(explorer|program manager|textinputhost|searchhost|searchapp|sh
 
 const pathBase = (p) => String(p || '').replace(/^.*[\\/]/, '').toLowerCase()
 
+/** 上一个目录名：同名 exe 靠它区分（E:\miHoYo Launcher\launcher.exe 与
+ *  E:\Hypergryph Launcher\Launcher.exe 只同名不同家，绝不能互相认领） */
+const dirBase = (p) => {
+  const parts = String(p || '').split(/[\\/]/)
+  return String(parts.length > 1 ? parts[parts.length - 2] : '').toLowerCase()
+}
+
+/** 系统目录里的程序：只有裸进程名时不足以指认卡片（cmd.exe / 记事本随手就有） */
+const isSystemPath = (p) => /^[a-z]:[\\/]windows[\\/]/i.test(String(p || ''))
+
+/** 通用可执行名：这类名字随时可能是别的软件在跑，不能靠进程名认卡片 */
+const GENERIC_EXE = /^(launcher|launch|game|app|application|client|start|starter|main|run|runtime|helper|service|server|update|updater|install|installer|setup|bootstrap|play|player|engine|editor|unitycrashhandler\d*|crashhandler\d*|werfault|bugreport|conhost|cmd|powershell|pwsh|wscript|cscript|rundll32|regsvr32|svchost|dllhost|node|python\d*|electron)$/
+
 /** exe 命中打分：精确路径 > 同名文件 > 进程名，前台 > 后台 > 最小化
- *  管理员权限运行的程序 Get-Process 拿不到 Path（pp 为 null），必须用 pn 兜底 */
+ *  管理员权限运行的程序 Get-Process 拿不到 Path（pp 为 null），必须用 pn 兜底
+ *  同名不同目录（两份 launcher.exe）不给分：那是另一家的程序，认了就会「没运行也显示运行中」 */
 function matchScore (w, cands) {
   const ppl = w.pp ? String(w.pp).toLowerCase() : ''
   const pn = String(w.pn || '').toLowerCase()
@@ -35,8 +51,8 @@ function matchScore (w, cands) {
     const cc = String(c || '').toLowerCase()
     let s = 0
     if (ppl && cc === ppl) s = 4
-    else if (ppl && pathBase(cc) === pathBase(ppl)) s = 2
-    else if (pn && pathBase(cc).replace(/\.exe$/i, '') === pn) s = 2
+    else if (ppl && pathBase(cc) === pathBase(ppl) && dirBase(cc) === dirBase(ppl)) s = 2
+    else if (pn && !ppl && pathBase(cc).replace(/\.exe$/i, '') === pn) s = 2
     if (s > best) best = s
   }
   if (!best) return 0
@@ -112,13 +128,38 @@ function matchApps (list, windows, procs) {
     }
   }
 
-  // 3) 没有窗口但进程在跑：托盘驻留 / 无窗口程序也算运行中
+  // 3) 没有窗口但进程在跑：托盘驻留 / 无窗口程序也算运行中。
+  //    这一层只有「进程名」，没有任何窗口信息，是最容易误报的地方，所以宁缺勿滥：
+  //      a) 该 exe 名必须在本库里唯一 —— 多个 Unity 游戏共用 unitycrashhandler64.exe，
+  //         只要有一个在跑，全部 Unity 卡都会被判成运行中（用户实际遇到的就是这个）
+  //      b) 通用名（launcher.exe / game.exe / update.exe）不作数
+  //      c) 系统目录的程序（cmd.exe 之类）不参与裸名匹配：它常驻/被脚本随手拉起
+  const baseOwners = new Map() // exe 名 → 用到它的卡片集合（同一张卡里重复出现不算共享）
+  for (const e of list) {
+    for (const c of e.cands || []) {
+      const b = pathBase(c).replace(/\.exe$/i, '')
+      if (!b) continue
+      if (!baseOwners.has(b)) baseOwners.set(b, new Set())
+      baseOwners.get(b).add(e.id)
+    }
+  }
+  const trayNames = (e) => {
+    const out = []
+    for (const c of e.cands || []) {
+      if (isSystemPath(c)) continue
+      const b = pathBase(c).replace(/\.exe$/i, '')
+      if (!b || GENERIC_EXE.test(b)) continue
+      const owners = baseOwners.get(b)
+      if (owners && owners.size > 1) continue // 多张卡共用这个 exe 名，分不出是谁
+      if (!out.includes(b)) out.push(b)
+    }
+    return out
+  }
   for (const e of list) {
     if (map[e.id]) continue
-    const names = (e.cands || []).map((c) => pathBase(c).replace(/\.exe$/i, ''))
-    if (names.some((n) => n && procList.includes(n))) { map[e.id] = { h: null, tray: true }; continue }
+    if (trayNames(e).some((n) => procList.includes(n))) { map[e.id] = { h: null, tray: true }; continue }
     const nName = normName(e.name)
-    if (nName.length >= 4 && procSet.has(nName)) map[e.id] = { h: null, tray: true }
+    if (nName.length >= 4 && !GENERIC_EXE.test(nName) && procSet.has(nName)) map[e.id] = { h: null, tray: true }
   }
 
   // 有窗口却没人认领 = 匹配盲区，日志里点名，省得下次靠猜
@@ -130,4 +171,4 @@ function matchApps (list, windows, procs) {
   return { map, orphans }
 }
 
-module.exports = { normName, matchScore, titleScore, matchApps, BROWSER_PN, SYS_PN }
+module.exports = { normName, matchScore, titleScore, matchApps, BROWSER_PN, SYS_PN, GENERIC_EXE, isSystemPath }

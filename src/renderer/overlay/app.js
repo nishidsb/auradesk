@@ -744,9 +744,10 @@ function makeTile (g, i, quiet) {
 
 /* 卡片悬停状态气泡：程序在运行时，悬停放大的同时旁边弹出聊天气泡。
    挂在 body 上用 fixed 定位——侧栏是滚动容器，挂卡片里会被 overflow 裁掉 */
+/* 状态文案：tray = 只有进程没有窗口，别写「运行中」——用户会理解成「我明明没开」 */
 function appStateText (a) {
   if (!a) return ''
-  if (a.tray) return '运行中 · 已收进托盘'
+  if (a.tray) return '后台驻留 · 没有窗口'
   if (a.fg) return '运行中 · 正在前台'
   if (a.min) return '运行中 · 最小化'
   return '运行中 · 在后台'

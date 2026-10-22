@@ -62,6 +62,11 @@ Object.assign(window.aura, {
   ignoreMouse: (on) => calls.push(['ignore', on]),
   fgInfo: async () => null
 })
+// 关键：真实环境里 window.aura 是 preload 用 contextBridge 注入的「不可配置」属性。
+// 顶层再声明同名 function/const 会直接 SyntaxError（整页不执行），而普通 jsdom 的
+// 可写属性发现不了。这里把它改成不可配置，冒烟就能复现这类白屏。
+Object.defineProperty(window, 'aura', { value: window.aura, configurable: false, writable: false })
+
 try {
   window.eval(fs.readFileSync(path.join(root, 'src/renderer/overlay/app.js'), 'utf8'))
 } catch (err) {

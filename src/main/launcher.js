@@ -82,7 +82,8 @@ let retryTimer = null
 let latestWindows = []
 let latestProcs = []
 let latestApps = {} // gameId -> { h, min, fg } 或 { h: null, tray: true }
-let latestFg = null // 当前前台窗口 { pn, t }，手柄模式据此判断「桌面在不在前面」
+let latestAppMeta = {} // gameId -> { game: bool }，手柄模式据此判断前台是不是游戏
+let latestFg = null // 当前前台窗口 { pn, t, h, game, full }，手柄模式据此判断「桌面在不在前面」
 let latestVol = { v: null, m: false }
 let latestDevs = { out: [], in: [], cur: '', curIn: '' }
 let deps = { broadcastAll: () => {} }
@@ -181,10 +182,15 @@ function onHelperLine (line) {
     latestProcs = Array.isArray(msg.procs) ? msg.procs : []
     rebuildApps()
     deps.broadcastAll('overlay:app-state', latestApps)
-    // 前台窗口：桌面层在最前面时手柄才接管（别在别人打游戏时抢手柄）
+    // 前台窗口：手柄模式据此判断该不该接管。
+    // 只给 pn/t 时渲染层没法区分「桌面」和「浏览器/游戏」，只能白名单放行 explorer，
+    // 于是任何窗口在前台（浏览器、微信…）都判成「不是桌面」→ 手柄插上毫无反应。
+    // 所以这里直接算好两个语义标记：game（前台是游戏卡窗口）/ full（前台全屏）
     const fgw = latestWindows.find((w) => w.fg) || null
-    const fg = fgw ? { pn: fgw.pn || '', t: fgw.t || '' } : null
-    const fgSig = fg ? fg.pn + '|' + fg.t : ''
+    const fg = fgw
+      ? { pn: fgw.pn || '', t: fgw.t || '', h: fgw.h, game: isGameWindow(fgw), full: isFullWindow(fgw) }
+      : null
+    const fgSig = fg ? fg.pn + '|' + fg.t + '|' + fg.game + '|' + fg.full : ''
     if (fgSig !== lastFgSig) {
       lastFgSig = fgSig
       latestFg = fg
@@ -269,13 +275,46 @@ function entryCands (g) {
 
 let lastAppsSig = ''
 
+/** 前台窗口属于哪张卡片（任意类型），没有则空串 */
+function fgCardId (w) {
+  const h = Math.trunc(Number(w && w.h))
+  if (!Number.isFinite(h)) return ''
+  for (const id of Object.keys(latestApps)) {
+    const a = latestApps[id]
+    if (a && a.h != null && Math.trunc(Number(a.h)) === h) return id
+  }
+  return ''
+}
+
+/** 前台是不是商店游戏（Steam/Epic 卡）的窗口 */
+function isGameWindow (w) {
+  const id = fgCardId(w)
+  return !!(id && latestAppMeta[id] && latestAppMeta[id].game)
+}
+
+/** 前台窗口是不是基本铺满所在屏幕（最大化 / 全屏游戏 / 全屏视频） */
+function isFullWindow (w) {
+  const r = w && w.r
+  if (!Array.isArray(r) || r.length < 4) return false
+  const ww = Number(r[2])
+  const hh = Number(r[3])
+  if (!(ww > 0) || !(hh > 0)) return false
+  try {
+    const { screen } = require('electron')
+    const b = screen.getDisplayMatching({ x: Number(r[0]) || 0, y: Number(r[1]) || 0, width: ww, height: hh }).bounds
+    return ww >= b.width * 0.92 && hh >= b.height * 0.92
+  } catch { return false }
+}
+
 function rebuildApps () {
   steamBudget = STEAM_BUDGET
   let lib = []
   try { lib = store.get().global.library || [] } catch {}
 
   const entries = []
+  const meta = {}
   for (const g of lib) {
+    meta[g.id] = { game: isStoreEntry(g) }
     // 协议类（ms-settings: / ms-screenclip:）没有可执行文件，也没有可匹配的窗口
     if (!isStoreEntry(g) && (g.kind === 'url' || g.kind === 'folder')) continue
     entries.push({ id: g.id, name: g.name, cands: entryCands(g) })
@@ -283,6 +322,7 @@ function rebuildApps () {
 
   const { map, orphans } = matchApps(entries, latestWindows, latestProcs)
   latestApps = map
+  latestAppMeta = meta
   const sig = JSON.stringify(map)
   if (sig !== lastAppsSig) {
     lastAppsSig = sig

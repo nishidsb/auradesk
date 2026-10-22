@@ -132,7 +132,7 @@ function renderDisplay () {
       ${toggleRow('时钟', '右下角时间与日期', ui.showClock !== false, 'ui.showClock')}
       ${toggleRow('歌词', '本地 .lrc 优先，没有就按歌手 + 歌名联网找（Listen1 放的歌也有）', ui.showLyrics !== false, 'ui.showLyrics')}
       ${toggleRow('低配模式', '关掉模糊与动效，集显 / 多屏 4K 掉帧时打开', !!ui.lowFx, 'ui.lowFx')}
-      ${toggleRow('手柄模式', '桌面层在前面时，一动手柄自动接管：方向键/左摇杆选卡片，A 启动、B 返回；一移动鼠标就恢复', ui.gamepad !== false, 'ui.gamepad')}
+      ${toggleRow('手柄模式', '一动手柄自动接管：方向键/左摇杆选卡片，A 启动、B 返回，LB/RB 切平台，LT/RT 切歌；移动鼠标、按键或点击立刻恢复。前台是游戏（Steam/Epic 卡或全屏的库内程序）时不动手柄，浏览器、聊天这类窗口在前台照样接管', ui.gamepad !== false, 'ui.gamepad')}
     </div>
 
     <div class="card">

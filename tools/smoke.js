@@ -35,7 +35,7 @@ window.HTMLElement.prototype.getBoundingClientRect = function () {
 window.eval(fs.readFileSync(path.join(root, 'tools/preview/mock.js'), 'utf8'))
 
 const calls = []
-const listeners = { apps: [], vol: [], devs: [], tr: [] }
+const listeners = { apps: [], vol: [], devs: [], tr: [], fg: [] }
 Object.assign(window.aura, {
   openSettings: () => calls.push(['settings']),
   hide: () => calls.push(['hide']),
@@ -60,8 +60,25 @@ Object.assign(window.aura, {
   openListen1: async () => { calls.push(['listen1']); return { ok: true } },
   setGameOrder: (ids) => calls.push(['order', ids && ids.length]),
   ignoreMouse: (on) => calls.push(['ignore', on]),
+  onFg: (cb) => listeners.fg.push(cb),
   fgInfo: async () => null
 })
+
+// 手柄：Chromium 的 Gamepad API 在桌面层（置底、无焦点窗口）里就靠轮询，这里塞一个假手柄，
+// 让冒烟能验证「一动手柄自动进入 / 打游戏时让出」的判定
+const padState = {
+  id: 'Xbox Elite Wireless Controller Series 2',
+  index: 0,
+  connected: true,
+  axes: [0, 0, 0, 0],
+  buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }))
+}
+try {
+  Object.defineProperty(window.navigator, 'getGamepads', {
+    value: () => [padState, null, null, null],
+    configurable: true
+  })
+} catch {}
 // 关键：真实环境里 window.aura 是 preload 用 contextBridge 注入的「不可配置」属性。
 // 顶层再声明同名 function/const 会直接 SyntaxError（整页不执行），而普通 jsdom 的
 // 可写属性发现不了。这里把它改成不可配置，冒烟就能复现这类白屏。
@@ -243,6 +260,33 @@ setTimeout(async () => {
   listeners.apps.forEach((cb) => cb({}))
   await new Promise((r) => setTimeout(r, 30))
   check('程序退出后小窗口消失', !d.getElementById('appBubble'))
+
+  console.log('\n--- 手柄模式：判定条件 ---')
+  // 旧逻辑要求前台必须是 explorer，浏览器/聊天窗口在前台时手柄插上也毫无反应
+  const fireFg = (f) => listeners.fg.forEach((cb) => cb(f))
+  const press = (i, on) => { padState.buttons[i].pressed = on; padState.buttons[i].value = on ? 1 : 0 }
+
+  fireFg({ pn: 'msedge', t: '哔哩哔哩 - Edge', h: 460840, full: true, game: false })
+  press(0, true) // A
+  await new Promise((r) => setTimeout(r, 80))
+  check('浏览器在前台也接管手柄', d.body.classList.contains('pad-mode'), 'pad-mode=' + d.body.classList.contains('pad-mode'))
+  check('进入手柄模式有提示条', !d.getElementById('padHint').hidden)
+  press(0, false)
+  await new Promise((r) => setTimeout(r, 60))
+
+  fireFg({ pn: 'StarRail', t: '崩坏：星穹铁道', h: 1050806, full: true, game: true })
+  await new Promise((r) => setTimeout(r, 80))
+  check('前台是商店游戏时立刻让出', !d.body.classList.contains('pad-mode'))
+
+  fireFg({ pn: 'explorer', t: 'Program Manager', h: 1, full: true, game: false })
+  press(0, true)
+  await new Promise((r) => setTimeout(r, 80))
+  check('回到桌面又能接管', d.body.classList.contains('pad-mode'))
+  press(0, false)
+  await new Promise((r) => setTimeout(r, 60))
+  // 收尾：退出，别影响后面的拖拽断言
+  fireFg({ pn: 'StarRail', t: '崩坏：星穹铁道', h: 1050806, full: true, game: true })
+  await new Promise((r) => setTimeout(r, 60))
 
   console.log('\n--- 拖拽排序：空格占位 + 让位动画 ---')
   const dragTile = d.querySelector('.rail-grid .tile')

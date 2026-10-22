@@ -1728,14 +1728,34 @@ function padList () {
   return [...document.querySelectorAll('.rail-grid .tile')]
 }
 
-/** 桌面在前面吗：别的程序抢着前台时（打游戏 / 看视频）手柄归它，绝不接管 */
+/** 桌面 shell / 我们自己的窗口：这些在前台就是「在桌面上」 */
+const PAD_SHELL_PN = /^(explorer|program manager|progman|workerw|searchhost|shellexperiencehost|startmenuexperiencehost|applicationframehost|auradesk|ryza assistant)$/
+
+/** 前台窗口是不是库里某个程序的窗口（本地游戏、播放器…） */
+function padCardWindow (h) {
+  if (h == null) return false
+  const n = Math.trunc(Number(h))
+  if (!Number.isFinite(n)) return false
+  return Object.keys(apps).some((id) => {
+    const a = apps[id]
+    return a && a.h != null && Math.trunc(Number(a.h)) === n
+  })
+}
+
+/** 该不该接管手柄。判据不是「前台必须是桌面」——那样任何窗口在前台（浏览器、微信）
+ *  都会判成「不在桌面」，手柄插上完全没反应。改为「只有真的被占用才让路」：
+ *  · 桌面 shell 在前台 → 接管
+ *  · 前台是商店游戏（Steam/Epic 卡） → 让给游戏
+ *  · 前台全屏且是库里某个程序（本地游戏 / 全屏播放器） → 让给它
+ *  · 其余（浏览器、聊天、文件窗口…） → 接管（它们本来也不吃手柄） */
 function padDesktopFront () {
   if (libOpen) return true
   const f = lastFg
-  if (!f || !f.t) return true
-  const pn = String(f.pn || '').toLowerCase()
-  if (/^(explorer|program manager|progman|workerw|searchhost|shellexperiencehost|startmenuexperiencehost|auradesk|ryza assistant)$/.test(pn)) return true
-  return /^(program manager|桌面|desktop)$/i.test(String(f.t))
+  if (!f) return true
+  if (PAD_SHELL_PN.test(String(f.pn || '').toLowerCase())) return true
+  if (f.game) return false
+  if (f.full && padCardWindow(f.h)) return false
+  return true
 }
 
 function padShowFocus (el) {
@@ -1932,12 +1952,41 @@ function padTick () {
   if (edge('MENU')) toggleDevPop('out')
 }
 
+/* 轮询绝不能挂在 rAF 上：桌面层是置底透明窗口，被普通窗口覆盖时 Chromium 会暂停
+   BeginFrame，rAF 跟着冻结（渲染循环早就改成 setInterval 了，手柄轮询当初漏掉）
+   → 表现就是「插着手柄怎么按都没反应」。33ms ≈ 30Hz，操作手感足够。 */
+let padTimer = null
+let padDiagAt = 0
+let padDiagSig = ''
+
+/** 限频诊断：把「有没有识别到手柄 / 为什么没接管」写进 main.log 的 [renderer] pad 行 */
+function padDiag (pads) {
+  const now = Date.now()
+  if (now - padDiagAt < 5000) return
+  padDiagAt = now
+  const ids = [...(pads || [])].filter(Boolean).map((g) => g.id).join(' | ')
+  const f = lastFg
+  const sig = [ids || '无', padEnabled, !!(S && S.isOwner), document.hidden, f ? f.pn : '', f ? !!f.game : '', f ? !!f.full : ''].join('|')
+  if (sig === padDiagSig) return
+  padDiagSig = sig
+  padLog('设备=' + (ids || '无') +
+    ' · 开关=' + padEnabled +
+    ' · owner=' + !!(S && S.isOwner) +
+    ' · hidden=' + document.hidden +
+    ' · 前台=' + (f ? (f.pn || '?') + (f.game ? '[游戏]' : '') + (f.full ? '[全屏]' : '') : '空') +
+    ' · 接管=' + padDesktopFront())
+}
+
 function startPadWatch () {
+  if (padTimer) clearInterval(padTimer)
   const step = () => {
-    requestAnimationFrame(step)
+    let pads = []
+    try { pads = navigator.getGamepads ? navigator.getGamepads() : [] } catch {}
+    padDiag(pads)
     try { padTick() } catch (err) { reportErr('pad', err) }
   }
-  requestAnimationFrame(step)
+  padTimer = setInterval(step, 33)
+  step()
 
   // 「移动鼠标就恢复原来」：真的动了才算，静止时系统也会偶尔补 mousemove(0,0)
   document.addEventListener('mousemove', (e) => {

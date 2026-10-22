@@ -54,8 +54,11 @@ const WIDGET_DEFS = {
 const $ = (id) => document.getElementById(id)
 const clamp01 = (n) => Math.max(0, Math.min(1, n))
 
-/** 调 window.aura 的某个接口；预览/冒烟环境里没有这个接口时安静地返回 null */
-function aura (name, ...args) {
+/* 调 window.aura 的某个接口；预览/冒烟环境里没有这个接口时安静地返回 null。
+   注意：绝不能把函数命名为 aura —— preload 通过 contextBridge 注入的 window.aura
+   是不可配置属性，顶层再声明同名 function 会直接 SyntaxError「already been declared」，
+   整个渲染层连一行都不会执行（v0.3.1 首包就是这么白的）。 */
+function auraCall (name, ...args) {
   try {
     return window.aura && typeof window.aura[name] === 'function' ? window.aura[name](...args) : null
   } catch { return null }
@@ -582,7 +585,7 @@ function commitOrder () {
   slots.forEach((slot, i) => { out[slot] = subset[i] })
   const ids = out.map((g) => String(g.id))
   S.gameOrder = ids
-  aura('setGameOrder', ids)
+  auraCall('setGameOrder', ids)
 }
 
 /* --------------------------------------------------------- 游戏库 */
@@ -689,7 +692,7 @@ function renderLibrary () {
   add.dataset.hot = ''
   add.title = '打开设置添加游戏'
   add.innerHTML = `<div class="tile-art">${svg('plus')}</div><div class="tile-name">添加游戏</div>`
-  add.addEventListener('click', () => aura('openSettings'))
+  add.addEventListener('click', () => auraCall('openSettings'))
   grid.appendChild(add)
 
   setAmbient(libView[0])
@@ -1126,7 +1129,7 @@ function renderPlayerMeta () {
 /** 左下角这块没歌时就是 Listen1 的快捷方式 */
 async function openListen1 () {
   try {
-    const r = await aura('openListen1')
+    const r = await auraCall('openListen1')
     if (r && r.ok) toast('正在打开 Listen1…')
     else toast((r && r.message) || '没找到 Listen1，请先在设置 →「资源库」里添加')
   } catch {
@@ -1419,7 +1422,7 @@ function bindDevPop () {
   $('dockIn').addEventListener('click', () => toggleDevPop('in'))
   $('dockDesk').addEventListener('click', () => {
     closeDevPop()
-    aura('showDesktop')
+    auraCall('showDesktop')
     toast('显示桌面')
   })
   $('devPopClose').addEventListener('click', () => closeDevPop())
@@ -1454,7 +1457,7 @@ function openDevPop (flow) {
   $('dockOut').classList.toggle('is-active', pop.hidden === false && flow === 'out')
   $('dockIn').classList.toggle('is-active', pop.hidden === false && flow === 'in')
   renderDevList()
-  aura('audioDevs')
+  auraCall('audioDevs')
   positionDevPop()
   scheduleDevClose()
   scheduleShape()
@@ -1503,10 +1506,10 @@ function renderDevList () {
     b.title = d.name
     b.textContent = d.name || d.id
     b.addEventListener('click', () => {
-      aura('setDev', devFlow, d.id)
+      auraCall('setDev', devFlow, d.id)
       toast('已切换到 ' + (d.name || d.id))
       // 系统改默认设备要一点时间，稍后再拉一次让勾选跟上
-      setTimeout(() => { aura('audioDevs'); scheduleDevClose() }, 400)
+      setTimeout(() => { auraCall('audioDevs'); scheduleDevClose() }, 400)
     })
     frag.appendChild(b)
   }
@@ -1540,11 +1543,11 @@ function bindCtlVol () {
     const now = Date.now()
     if (now - ctlLastSent > 90) {
       ctlLastSent = now
-      aura('volume', v)
+      auraCall('volume', v)
     }
   })
-  $('ctlVol').addEventListener('change', (e) => aura('volume', Number(e.target.value)))
-  $('ctlMute').addEventListener('click', () => aura('mute'))
+  $('ctlVol').addEventListener('change', (e) => auraCall('volume', Number(e.target.value)))
+  $('ctlMute').addEventListener('click', () => auraCall('mute'))
 }
 
 /* 热区：v0.3.38 弃用 setShape（SetWindowRgn 裁剪视觉 → 角色区域灰框、拖动被裁）。
@@ -1916,12 +1919,12 @@ function padTick () {
   if (edge('A')) padConfirm()
   if (edge('B')) padBack()
   if (edge('X')) padToggleLib()
-  if (edge('Y')) { toast('设置'); aura('openSettings') }
+  if (edge('Y')) { toast('设置'); auraCall('openSettings') }
   if (edge('LB')) padCyclePlat(-1)
   if (edge('RB')) padCyclePlat(1)
-  if (edge('LT')) { aura('player', 'prev'); toast('上一首') }
-  if (edge('RT')) { aura('player', 'next'); toast('下一首') }
-  if (edge('VIEW')) { aura('showDesktop'); toast('显示桌面') }
+  if (edge('LT')) { auraCall('player', 'prev'); toast('上一首') }
+  if (edge('RT')) { auraCall('player', 'next'); toast('下一首') }
+  if (edge('VIEW')) { auraCall('showDesktop'); toast('显示桌面') }
   if (edge('MENU')) toggleDevPop('out')
 }
 
@@ -1975,7 +1978,7 @@ async function boot () {
   document.addEventListener('pointerdown', onRailDown, true)
 
   $('dockLib').addEventListener('click', openLib)
-  $('dockSet').addEventListener('click', () => aura('openSettings'))
+  $('dockSet').addEventListener('click', () => auraCall('openSettings'))
   $('dockHide').addEventListener('click', () => window.aura.hide())
 
   $('libBack').innerHTML = svg('chevL')
@@ -2001,8 +2004,8 @@ async function boot () {
     if (!$('ctx').hidden) hideCtx()
   }, { passive: true })
 
-  $('libEmptyBtn').addEventListener('click', () => aura('openSettings'))
-  $('railEmptyBtn').addEventListener('click', () => aura('openSettings'))
+  $('libEmptyBtn').addEventListener('click', () => auraCall('openSettings'))
+  $('railEmptyBtn').addEventListener('click', () => auraCall('openSettings'))
 
   $('ctxLaunch').addEventListener('click', () => ctxAction('launch'))
   $('ctxReveal').addEventListener('click', () => ctxAction('reveal'))
@@ -2064,11 +2067,11 @@ async function boot () {
   $('pPlay').addEventListener('click', togglePlay)
   $('pPrev').addEventListener('click', () => {
     if (!S.track) { openListen1(); return }
-    aura('player', 'prev')
+    auraCall('player', 'prev')
   })
   $('pNext').addEventListener('click', () => {
     if (!S.track) { openListen1(); return }
-    aura('player', 'next')
+    auraCall('player', 'next')
   })
   // 没在放歌时，左下角整块就是 Listen1 的快捷入口（点封面 / 歌名都行）
   $('player').addEventListener('click', (e) => {
@@ -2206,10 +2209,13 @@ async function boot () {
 }
 
 function nextTrack () {
-  aura('player', 'next')
+  auraCall('player', 'next')
 }
 
-boot().catch((err) => {
+boot().then(() => {
+  // 成功也要留痕：main.log 里没有 [boot] ok 就说明渲染层根本没跑起来
+  console.info('[boot] ok key=' + (S.key || '?') + ' owner=' + !!S.isOwner + ' games=' + (games || []).length)
+}).catch((err) => {
   // boot 断在哪一步必须留痕：界面渲染了但事件没绑上 = 用户看到「一切没反应」
   reportErr('boot', err)
   console.error('[boot] 初始化失败', err)

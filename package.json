@@ -9,7 +9,7 @@
     "demo": "electron . --demo",
     "capture": "electron . --capture",
     "test": "npm run smoke",
-    "smoke": "node tools/smoke.js && node tools/smoke-settings.js && node tools/smoke-empty.js && node tools/smoke-live.js && node tools/smoke-wall.js",
+    "smoke": "node tools/check-globals.js && node tools/smoke.js && node tools/smoke-settings.js && node tools/smoke-empty.js && node tools/smoke-live.js && node tools/smoke-wall.js",
     "smtc:test": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/smtc-once.ps1",
     "preview": "node tools/preview/build.js",
     "icons": "node tools/make-tray.js",

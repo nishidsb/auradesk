@@ -5,8 +5,11 @@ const path = require('node:path')
 const crypto = require('node:crypto')
 const { app, net } = require('electron')
 
+// 注意：目录名绝不能用 'cache'——Windows 文件系统不区分大小写，
+// 会和 Electron/Chromium 的 HTTP 缓存目录 'Cache' 撞成同一个目录，
+// 异常关机后 Chromium 清缓存时会把封面/图标/歌词连带清掉（0.4.0 实锤事故）。
 function cacheDir (sub) {
-  const dir = path.join(app.getPath('userData'), 'cache', sub || '')
+  const dir = path.join(app.getPath('userData'), 'filecache', sub || '')
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }

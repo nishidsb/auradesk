@@ -1355,6 +1355,8 @@ function render () {
   } else {
     renderRails()
   }
+  // 桌面上的卡片（rail / 库网格）位置变了 → 告诉 Ryza，让它知道能坐在哪
+  publishCards()
   // 歌词是异步回来的（本地无 .lrc / 直播歌曲要联网找），
   // 配置一到就按当前时间重排一次，不然要等下一次进度推送才出现
   updateLyrics(currentPlayTime())
@@ -1572,9 +1574,29 @@ function hitHot (x, y) {
   return false
 }
 
+/* 原生 title tooltip 残留双保险：窗口切回穿透后原生 tooltip 控件收不到「鼠标离开」，
+ * 白框会永久压在屏幕最上层。离开热区时把全部 title 暂存进 data-title 并清空属性
+ * （tooltip 失去内容必然消失），回到热区再还回去；主进程另有 sendInputEvent 兜底 */
+function sweepTitles (off) {
+  try {
+    for (const el of document.querySelectorAll('[title]')) {
+      if (off) {
+        if (el.hasAttribute('title')) {
+          el.dataset.title = el.getAttribute('title')
+          el.removeAttribute('title')
+        }
+      } else if (el.dataset && el.dataset.title != null) {
+        el.setAttribute('title', el.dataset.title)
+        delete el.dataset.title
+      }
+    }
+  } catch {}
+}
+
 function applyMouseHot (hot) {
   if (hot === mouseHot) return
   mouseHot = hot
+  sweepTitles(!hot) // 离开热区清 title 杀残留 tooltip，回来再还原
   try { window.aura.ignoreMouse(!hot) } catch {}
 }
 
@@ -2311,3 +2333,48 @@ boot().then(() => {
   reportErr('boot', err)
   console.error('[boot] 初始化失败', err)
 })
+
+/* ---------------- 卡片矩形上报（给 Ryza 的桌宠当座位） ----------------
+ * 卡片是这里的 DOM，别的进程看不到位置。每张卡换算成屏幕坐标（DIP）写到临时文件，
+ * Ryza 读到就能走过去坐在上面。节流 300 ms：布局过程中会连着改很多次。 */
+let cardPubTimer = null
+let cardPubFirst = false
+function publishCards () {
+  clearTimeout(cardPubTimer)
+  cardPubTimer = setTimeout(() => {
+    try {
+      if (!window.aura || !window.aura.publishCards) return
+      const cards = []
+      for (const el of document.querySelectorAll('.tile')) {
+        const r = el.getBoundingClientRect()
+        if (r.width < 40 || r.height < 40) continue
+        const id = String(el.dataset.id || '')
+        if (!id) continue
+        cards.push({
+          id,
+          name: (el.querySelector('.tile-name')?.textContent || '').trim().slice(0, 80),
+          x: Math.round(window.screenX + r.left),
+          y: Math.round(window.screenY + r.top),
+          w: Math.round(r.width),
+          h: Math.round(r.height)
+        })
+      }
+      window.aura.publishCards(cards)
+      if (!cardPubFirst) { cardPubFirst = true; console.info('[petlink] 首次卡片上报: ' + cards.length + ' 张') }
+    } catch (err) { console.warn('[petlink] 上报卡片失败', err && err.message) }
+  }, 300)
+}
+/* 周期兜底上报：render() 只在配置变化时调用，启动后布局再怎么动都不会再发，
+   Ryza 那边 8s 就把卡片当过期——「坐卡片联动」因此从未生效。
+   每 5s 补发一次（querySelectorAll 几十个元素，开销可忽略）。 */
+setInterval(publishCards, 5000)
+
+/* 被坐的那张卡放大一点表示「承重」，纯样式 —— 不会触发启动 */
+function applyPetRest (state) {
+  const id = state && state.cardId ? String(state.cardId) : ''
+  for (const el of document.querySelectorAll('.tile')) {
+    el.classList.toggle('pet-rest', !!id && String(el.dataset.id || '') === id)
+  }
+}
+try { if (window.aura.onPetState) window.aura.onPetState(applyPetRest) } catch {}
+window.addEventListener('resize', () => publishCards())

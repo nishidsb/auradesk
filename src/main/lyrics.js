@@ -24,7 +24,8 @@ const mem = new Map() // key -> 歌词文本（可能是空串，表示确实找
 const pending = new Map() // key -> Promise
 
 function cacheDir () {
-  const dir = path.join(app.getPath('userData'), 'cache', 'lyrics')
+  // 不能叫 'cache'：会与 Chromium 的 HTTP 缓存目录 'Cache' 撞车（Windows 不区分大小写）
+  const dir = path.join(app.getPath('userData'), 'filecache', 'lyrics')
   try {
     fs.mkdirSync(dir, { recursive: true })
   } catch {}

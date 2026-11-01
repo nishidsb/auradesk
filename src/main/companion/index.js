@@ -79,8 +79,15 @@ function createWindow () {
   }
   wc.once('did-finish-load', () => setTimeout(ensureShow, 800))
   setTimeout(ensureShow, 3000)
-  // 兜底：透明窗口被判定遮挡时合成上屏会被挂起，定期强制全量重绘
-  setInterval(() => { try { if (win && !win.isDestroyed()) wc.invalidate() } catch {} }, 40)
+  // 兜底：透明窗口被判定遮挡时合成上屏会被挂起，定期强制全量重绘。
+  // 频率必须很低：invalidate 是整窗重画，25fps 连发会把 GPU/DWM 打满，
+  // 表现为「开着软件鼠标发飘」（Ryza 0.5.2 实测 GPU 进程 64%；本次 AuraDesk
+  // 实测 GPU 进程常态 26%）。1s 一次足够当唤醒信号，且窗口不可见时直接跳过。
+  setInterval(() => {
+    try {
+      if (win && !win.isDestroyed() && win.isVisible() && !win.isMinimized()) wc.invalidate()
+    } catch {}
+  }, 1000)
   win.on('closed', () => { win = null })
   log('[companion] 面板已创建')
 }

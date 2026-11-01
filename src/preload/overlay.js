@@ -47,5 +47,8 @@ contextBridge.exposeInMainWorld('aura', {
   onFg: (cb) => ipcRenderer.on('overlay:fg', (_e, f) => cb(f)),
   // 手柄归属屏：鼠标在哪块屏，就由那块屏的窗口处理手柄（多屏只让一块处理，避免一次按键执行两遍）
   onPadHost: (cb) => ipcRenderer.on('overlay:pad-host', (_e, key) => cb(key)),
-  padHere: () => ipcRenderer.send('overlay:pad-here')
+  padHere: () => ipcRenderer.send('overlay:pad-here'),
+  // ---- 与 Ryza Assistant 的卡片联动 ----
+  publishCards: (list) => ipcRenderer.send('petlink:cards', list),
+  onPetState: (cb) => ipcRenderer.on('petlink:state', (_e, s) => cb(s))
 })

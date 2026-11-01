@@ -496,10 +496,13 @@ function createOverlay (key, display, opts = {}) {
     win.setAlwaysOnTop(!!store.get().global.alwaysOnTop)
     if (CAPTURE) win.setAlwaysOnTop(true, 'screen-saver')
     // 合成兜底：周期性强制触发一次合成帧调度。透明常驻窗口被 Chromium 判为
-    // 「无自主上屏需求」时，invalidate 是把 BeginFrame 叫醒的最直接手段
+    // 「无自主上屏需求」时，invalidate 是把 BeginFrame 叫醒的最直接手段。
+    // 频率必须很低（1s）：invalidate 是整窗重画，40ms 连发 × 每块屏会把
+    // GPU/DWM 打满 → 全系统鼠标发飘（GPU 进程常态 26% 实测）；动画帧由
+    // 渲染层自己的 setInterval 驱动，这里只当唤醒信号。不可见时跳过。
     setInterval(() => {
-      if (!win.isDestroyed()) win.webContents.invalidate()
-    }, 40)
+      if (!win.isDestroyed() && win.isVisible() && !win.isMinimized()) win.webContents.invalidate()
+    }, 1000)
   })
 
   win.on('closed', () => {
@@ -690,6 +693,20 @@ function refreshTrayMenu () {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开设置…', accelerator: g.hotkeySettings || undefined, click: () => openSettings() },
     { label: visible ? '隐藏桌面层' : '显示桌面层', accelerator: g.hotkeyToggle || undefined, click: toggleOverlays },
+    {
+      // 桌面歌词全局快捷开关：任一块屏开着就算「开」，点一下全部屏一起关/开
+      // （每屏独立开关在 设置 → 选屏幕 → 桌面层 → 歌词）。遍历配置里的所有屏，
+      // 不只 overlay 窗口——被整屏关掉（ui.enabled=false）的屏配置也要一起翻
+      label: '桌面歌词',
+      type: 'checkbox',
+      checked: Object.keys(store.get().displays).some((key) => store.displayCfg(key).ui.showLyrics !== false),
+      click: (item) => {
+        const keys = new Set([...Object.keys(store.get().displays), ...overlayWins.keys()])
+        for (const key of keys) store.patchDisplay(key, { ui: { showLyrics: item.checked } })
+        refreshAllOverlays()
+        refreshTrayMenu()
+      }
+    },
     { type: 'separator' },
     {
       label: '开机自动启动',
@@ -931,6 +948,15 @@ ipcMain.on('overlay:ignore-mouse', (e, on) => {
   const win = overlayWins.get(winKey.get(e.sender.id))
   if (!win || win.isDestroyed()) return
   try { win.setIgnoreMouseEvents(!!on, { forward: !!on }) } catch {}
+  // 切回穿透 = 鼠标已经离开热区。原生 title tooltip（卡片上的「游戏名/Steam/启动串」
+  // 白框）靠鼠标消息收尾，穿透后它再也收不到「离开」，会永久压在屏幕最上层
+  // （全屏其他程序也盖不住）。这里从主进程注入一条合成的 mouseLeave，
+  // 走正常输入管线喂给 Chromium 的 tooltip 控制器，强制它收掉。
+  if (on) {
+    try {
+      win.webContents.sendInputEvent({ type: 'mouseLeave', x: -1, y: -1, button: 'left', clickCount: 0 })
+    } catch {}
+  }
 })
 
 /* 手柄归属：渲染层收到真实 mousemove 就上报「我这边有鼠标」，
@@ -1012,6 +1038,51 @@ ipcMain.handle('overlay:open-listen1', async () => {
 })
 
 ipcMain.handle('overlay:launch', (e, id) => launchGame(id))
+
+/* ---------------- 与 Ryza Assistant 的卡片联动 ----------------
+ * 卡片是渲染层 DOM，别的进程看不到位置；这里把每张卡的屏幕矩形写到临时文件，
+ * Ryza 读到就能走过去、坐在某张卡上。反向读它写的宠物状态，用来放大被坐的那张卡
+ * （只是视觉承重，不触发启动）。两边都只碰自己的文件，不会互相覆盖。 */
+const PETLINK_DIR = require('node:os').tmpdir()
+const CARDS_FILE = path.join(PETLINK_DIR, 'auradesk-cards.json')
+const PET_FILE = path.join(PETLINK_DIR, 'ryza-pet.json')
+let lastPetSig = ''
+
+let lastCardsLog = 0
+ipcMain.on('petlink:cards', (_e, list) => {
+  try {
+    const cards = (Array.isArray(list) ? list : []).slice(0, 64).map((c) => ({
+      id: String(c && c.id || ''),
+      name: String(c && c.name || '').slice(0, 80),
+      x: Math.round(Number(c && c.x) || 0),
+      y: Math.round(Number(c && c.y) || 0),
+      w: Math.round(Number(c && c.w) || 0),
+      h: Math.round(Number(c && c.h) || 0)
+    }))
+    fs.writeFileSync(CARDS_FILE, JSON.stringify({ ts: Date.now(), cards }))
+    // 周期上报会每 5s 来一次，日志只在首次和数量变化时打
+    if (Date.now() - lastCardsLog > 30000) {
+      lastCardsLog = Date.now()
+      log('[petlink] 卡片矩形已写: ' + cards.length + ' 张')
+    }
+  } catch (err) { log('[petlink] 写卡片失败:', err && err.message) }
+})
+
+function pollPetState () {
+  let pet = null
+  try {
+    const raw = JSON.parse(fs.readFileSync(PET_FILE, 'utf8'))
+    const p = raw && raw.pet
+    if (p && typeof p === 'object') pet = { cardId: String(p.cardId || ''), mode: String(p.mode || '') }
+  } catch {}
+  const sig = pet ? pet.cardId + '|' + pet.mode : ''
+  if (sig === lastPetSig) return
+  lastPetSig = sig
+  for (const [, win] of overlayWins) {
+    try { win.webContents.send('petlink:state', pet) } catch {}
+  }
+}
+setInterval(pollPetState, 800).unref?.()
 
 // 拖拽排好的顺序：整份 id 列表存下来，比记「第几个挪到第几个」更抗增删
 ipcMain.handle('games:set-order', (e, ids) => {

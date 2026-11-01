@@ -1232,3 +1232,10 @@ body.pad-mode .plat-btn.pad-focus { background: #fff; color: #10141c; }
 .pad-hint .pk-x { background: #2f6bbd; }
 .pad-hint .pk-y { background: #b99a26; }
 .pad-hint .pk-l { background: rgba(255, 255, 255, .2); font-weight: 600; }
+
+/* 桌宠坐到卡片上：卡片轻微放大 + 抬起，表示承重；不触发启动（纯样式反馈） */
+.tile.pet-rest .tile-art {
+  transform: translateY(-6px) scale(1.05);
+  box-shadow: 0 18px 34px rgba(0, 0, 0, .45);
+  transition: transform .22s var(--ease), box-shadow .22s var(--ease);
+}

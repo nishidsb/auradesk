@@ -19,7 +19,9 @@ const SKIP_DIR = new Set(['node_modules', '$recycle.bin', 'system volume informa
 const EXE_BLACKLIST = /^(unins|setup|install|update|crash|vc_?redist|dxsetup|dotnet|python|node|7z|ffmpeg|launcher_?helper)/i
 
 function cacheDir () {
-  const dir = path.join(app.getPath('userData'), 'cache')
+  // 不能叫 'cache'：会与 Chromium 的 HTTP 缓存目录 'Cache' 撞车（Windows 不区分大小写），
+  // 异常关机后 Chromium 清缓存会连带清掉这里的文件。统一走 util 的 filecache。
+  const dir = require('./util').cacheDir('library')
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }

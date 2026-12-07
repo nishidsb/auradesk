@@ -1,0 +1,54 @@
+{
+  "asset": {
+    "file": "aura-pixel-12.woff2",
+    "sizeBytes": 694824,
+    "sha256": "4F0CCC75B874C97B79D0CBFA5BABCD51D1FDC7DA5BE4DDC7F2895CCAE3BC301D",
+    "variant": "12px proportional OTF WOFF2, zh_hans",
+    "family": {
+      "upstreamProjectLabel": "Fusion Pixel Font",
+      "sfntName": null,
+      "sfntNameVerification": "not verified: fontTools is not installed in the available Python runtime"
+    }
+  },
+  "source": {
+    "repository": "https://github.com/TakWolf/fusion-pixel-font",
+    "releaseTag": "2026.11.10",
+    "publishedAt": "2026-11-09T20:53:07Z",
+    "releaseApi": "https://api.github.com/repos/TakWolf/fusion-pixel-font/releases/latest",
+    "releasePage": "https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10",
+    "archiveName": "fusion-pixel-font-12px-proportional-otf.woff2-v2026.11.10.zip",
+    "archiveUrl": "https://github.com/TakWolf/fusion-pixel-font/releases/download/2026.11.10/fusion-pixel-font-12px-proportional-otf.woff2-v2026.11.10.zip",
+    "archiveSizeBytes": 4913064,
+    "archiveEntry": "fusion-pixel-12px-proportional-zh_hans.otf.woff2"
+  },
+  "licenses": [
+    {
+      "file": "LICENSE-MIT.txt",
+      "license": "MIT",
+      "source": "https://api.github.com/repos/TakWolf/fusion-pixel-font/contents/LICENSE-MIT?ref=2026.11.10",
+      "sourceGitBlob": "9f06d21848dc0f935340a0c5be9a500629d27847"
+    },
+    {
+      "file": "LICENSE-OFL.txt",
+      "license": "SIL Open Font License 1.1",
+      "source": "https://api.github.com/repos/TakWolf/fusion-pixel-font/contents/LICENSE-OFL?ref=2026.11.10; byte-identical to release archive OFL.txt",
+      "sourceGitBlob": "0427d1db87f97040016b5954b4892790878beeaa"
+    },
+    {
+      "file": "LICENSES/ark-pixel/OFL.txt",
+      "license": "SIL Open Font License 1.1",
+      "source": "selected release archive, LICENSES/ark-pixel/OFL.txt",
+      "upstream": "https://github.com/TakWolf/ark-pixel-font"
+    },
+    {
+      "file": "LICENSES/cubic-11/OFL.txt",
+      "license": "OFL and upstream notices",
+      "source": "selected release archive, LICENSES/cubic-11/OFL.txt"
+    },
+    {
+      "file": "LICENSES/galmuri/LICENSE.txt",
+      "license": "SIL Open Font License 1.1",
+      "source": "selected release archive, LICENSES/galmuri/LICENSE.txt"
+    }
+  ]
+}

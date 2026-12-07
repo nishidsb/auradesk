@@ -1,25 +1,25 @@
 'use strict'
 /* ============================================================
    AuraDesk 覆盖层渲染逻辑
-   - 桌面常态：左右各一列封面 + 内侧平台图标 + 左下播放器 + 右下时钟
-   - 点侧栏第一个图标铺开整页游戏库（搜索 / 筛选 / 右键管理）
+   - 桌面常态：左右封面 + 像素导航 + 左下播放器 + 右下时钟
+   - 收藏室：独立来源菜单、搜索、排序与右键管理
    - 进度条支持拖拽（本地音频与 Listen1/SMTC 直播都能跳）
    ============================================================ */
 
 const ICONS = {
-  grid: '<rect x="3.2" y="3.2" width="7.4" height="7.4" rx="2.2"/><rect x="13.4" y="3.2" width="7.4" height="7.4" rx="2.2"/><rect x="3.2" y="13.4" width="7.4" height="7.4" rx="2.2"/><rect x="13.4" y="13.4" width="7.4" height="7.4" rx="2.2"/>',
-  gamepad: '<rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7.2 10.6v3M5.7 12.1h3"/><circle cx="16" cy="11.2" r=".85" fill="currentColor" stroke="none"/><circle cx="18.2" cy="13.6" r=".85" fill="currentColor" stroke="none"/>',
+  grid: '<path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/>',
+  gamepad: '<path d="M5 6h14v3h3v9h-6v-3H8v3H2V9h3zM7 9v5M4 12h6"/><path d="M16 10h2v2h-2zM19 13h2v2h-2z" fill="currentColor" stroke="none"/>',
   chat: '<path d="M20.4 12.2c0 3.7-3.8 6.7-8.4 6.7-1.2 0-2.3-.2-3.3-.6L4.3 20l1.4-3.4c-1-1.2-1.6-2.7-1.6-4.4 0-3.7 3.8-6.7 8.3-6.7s8 3 8 6.7z"/>',
   broadcast: '<circle cx="12" cy="12" r="2"/><path d="M8.2 8.2a5.4 5.4 0 0 0 0 7.6M15.8 15.8a5.4 5.4 0 0 0 0-7.6M5.4 5.4a9.3 9.3 0 0 0 0 13.2M18.6 18.6a9.3 9.3 0 0 0 0-13.2"/>',
   bag: '<path d="M6.2 8h11.6l-1.1 12H7.3L6.2 8z"/><path d="M9.2 8V6.4a2.8 2.8 0 0 1 5.6 0V8"/>',
   gem: '<path d="M12 3.4l7.4 6.2L12 20.6 4.6 9.6z"/><path d="M4.6 9.6h14.8"/>',
   camera: '<rect x="3" y="7" width="18" height="13" rx="3"/><circle cx="12" cy="13.6" r="3.4"/><path d="M8.2 7l1.4-2.2h4.8L15.8 7"/>',
   music: '<path d="M9.2 18.2V5.6l9.6-1.9v11.6"/><circle cx="6.9" cy="18.4" r="2.3"/><circle cx="16.5" cy="15.2" r="2.3"/>',
-  gear: '<circle cx="12" cy="12" r="3.1"/><path d="M12 3.2v1.9M12 18.9v1.9M5.1 7.8l1.6 1M17.3 15.2l1.6 1M5.1 16.2l1.6-1M17.3 8.8l1.6-1"/>',
-  folder: '<path d="M3.4 7.2a2 2 0 0 1 2-2h3.9l2 2.1h7.3a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2H5.4a2 2 0 0 1-2-2z"/>',
+  gear: '<path d="M9 3h6v3h3v3h3v6h-3v3h-3v3H9v-3H6v-3H3V9h3V6h3zM9 9h6v6H9z"/>',
+  folder: '<path d="M3 5h7v3h11v12H3zM3 10h18"/>',
   terminal: '<rect x="3" y="4.4" width="18" height="15.2" rx="3"/><path d="M7.2 9.4l3 2.9-3 2.9M12.6 15.4h4.2"/>',
   monitor: '<rect x="3" y="4.2" width="18" height="12.2" rx="2.4"/><path d="M8.4 20.2h7.2M12 16.4v3.8"/>',
-  search: '<circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6l4 4"/>',
+  search: '<path d="M7 3h7v3h3v8h-3v3H7v-3H4V6h3zM16 16h3v3h3v3"/>',
   play: '<path d="M8.4 5.8l10.4 6.2-10.4 6.2z" fill="currentColor" stroke="none"/>',
   pause: '<rect x="7.2" y="5.6" width="3.4" height="12.8" rx="1.2" fill="currentColor" stroke="none"/><rect x="13.4" y="5.6" width="3.4" height="12.8" rx="1.2" fill="currentColor" stroke="none"/>',
   prev: '<path d="M18.6 6.2v11.6L9.8 12z" fill="currentColor" stroke="none"/><rect x="5.4" y="6.2" width="2.2" height="11.6" rx="1" fill="currentColor" stroke="none"/>',
@@ -27,14 +27,16 @@ const ICONS = {
   wifi: '<path d="M4.2 9.4a11 11 0 0 1 15.6 0"/><path d="M7.4 12.6a7 7 0 0 1 9.2 0"/><circle cx="12" cy="16.8" r="1.2" fill="currentColor" stroke="none"/>',
   sun: '<circle cx="8" cy="8.2" r="3"/><path d="M8 2.8v1.6M2.8 8.2h1.6M3.9 4.1l1.1 1.1M12.1 4.1l-1.1 1.1"/><path d="M9.8 19.8h7.6a2.6 2.6 0 0 0 .4-5.2 3.6 3.6 0 0 0-6.8-1 2.7 2.7 0 0 0-1.2 6.2z"/>',
   note: '<path d="M9 18V7l9-1.8v9"/><circle cx="6.8" cy="18.2" r="2.2"/><circle cx="15.8" cy="15.6" r="2.2"/>',
-  volume: '<path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16.2 8.7a4.6 4.6 0 0 1 0 6.6M18.6 6.2a8.1 8.1 0 0 1 0 11.6"/>',
-  mic: '<rect x="9.1" y="3.1" width="5.8" height="10.6" rx="2.9"/><path d="M5.6 11.4a6.4 6.4 0 0 0 12.8 0M12 17.8v3.1M9.2 20.9h5.6"/>',
-  desktop: '<rect x="3.2" y="4.6" width="17.6" height="11.4" rx="2.2"/><path d="M9 20.4h6M12 16v4.4"/><path d="M12 13.2l2.8-2.8M12 7.6v2.8h2.8"/>',
+  volume: '<path d="M3 9h4V6h3V3h3v18h-3v-3H7v-3H3z" fill="currentColor" stroke="none"/><path d="M17 8v8M21 5v14"/>',
+  mic: '<path d="M9 3h6v11H9zM5 10v6h3v2h8v-2h3v-6M12 18v3M8 21h8"/>',
+  desktop: '<path d="M3 4h18v13H3zM12 17v4M8 21h8M9 9h6M12 6v6"/>',
   eyeoff: '<path d="M3.2 3.2l17.6 17.6"/><path d="M10.6 6.5A9.6 9.6 0 0 1 12 6.4c5.2 0 8.8 4.4 8.8 5.6 0 .7-1.2 2.4-3.2 3.7"/><path d="M6.1 8.3C4.1 9.6 3.2 11.2 3.2 12c0 1.2 3.6 5.6 8.8 5.6 1.4 0 2.7-.3 3.8-.8"/><path d="M9.9 10.1a3 3 0 0 0 4.1 4.2"/>',
   chevL: '<path d="M14.6 5.6L8 12l6.6 6.4"/>',
   chevR: '<path d="M9.4 5.6L16 12l-6.6 6.4"/>',
-  plus: '<path d="M12 5.4v13.2M5.4 12h13.2"/>',
-  list: '<path d="M4.2 6.6h15.6M4.2 12h15.6M4.2 17.4h9.6"/>'
+  plus: '<path d="M12 4v16M4 12h16"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 8a7 7 0 0 1 11-2l3 3M4 15l3 3a7 7 0 0 0 11-2"/>',
+  tasks: '<path d="M3 4h18v16H3zM7 15V9M12 15V7M17 15v-4"/>',
+  list: '<path d="M4 3h16v18H4zM8 3v18M12 8h5M12 12h5M12 16h3"/>'
 }
 
 const WIDGET_DEFS = {
@@ -76,6 +78,20 @@ function reportErr (kind, err) {
 window.addEventListener('error', (e) => reportErr('error', e.error || e.message))
 window.addEventListener('unhandledrejection', (e) => reportErr('unhandledrejection', e.reason))
 
+// Keep keyboard feedback separate from programmatic focus after closing a panel.
+document.addEventListener('keydown', () => document.body.classList.add('keyboard-nav'), true)
+document.addEventListener('pointerdown', () => document.body.classList.remove('keyboard-nav'), true)
+
+function setToolbarTip (button, label) {
+  button.dataset.tip = label
+  if (!button.hasAttribute('aria-label')) button.setAttribute('aria-label', label)
+  button.removeAttribute('title')
+}
+
+const syncCompanionVisibility = () => document.documentElement.classList.toggle('companion-paused', document.hidden)
+document.addEventListener('visibilitychange', syncCompanionVisibility)
+syncCompanionVisibility()
+
 let S = null
 let audio = null
 let lyricIdx = -2
@@ -86,8 +102,11 @@ let liveClock = null
 let libOpen = false
 let libQuery = ''
 let libSrc = 'all'
+let libOrder = 'default'
 let libView = []
 let games = []
+const launchingGames = new Set()
+let libraryReturnFocus = null
 
 // launcher：卡片运行状态（id -> {h,min,fg}）、音量、音频设备
 let apps = {}
@@ -116,12 +135,9 @@ function fmt (sec) {
 function applyScale () {
   const h = window.innerHeight || 1080
   const w = window.innerWidth || 1920
-  let ui = h / 1080
-  ui = Math.min(1.34, Math.max(0.76, ui))
-  // 超宽屏不要跟着高度无限放大
-  ui = Math.min(ui, (w / 1920) * 1.15)
-  ui *= (S && S.cfg.ui.scale) || 1
-  document.documentElement.style.setProperty('--ui', ui.toFixed(3))
+  const adaptive = Math.min(1, w / 1100, h / 700)
+  // Every component uses the same rem scale; only small screens need a baseline reduction.
+  document.documentElement.style.setProperty('--ui', (adaptive * uiZoom()).toFixed(4))
 }
 
 function applyWallpaper () {
@@ -142,18 +158,15 @@ function renderDock () {
   dock.dataset.side = 'left'
 
   const host = $('iconsL')
+  if (host) host.hidden = ui.showDock === false
   if (host && dock.parentElement !== host) host.appendChild(dock)
-  const hr = document.querySelector('.rail-hr')
-  if (hr) hr.hidden = dock.hidden
 
   $('dockLib').innerHTML = svg('list')
   $('dockLib').classList.toggle('is-active', libOpen)
   $('dockSet').innerHTML = svg('gear')
-  $('dockHide').innerHTML = svg('eyeoff')
-  // 音量 / 输出设备、输入设备、显示桌面：和上面三个同宽同高同间距
   $('dockOut').innerHTML = svg('volume')
   $('dockIn').innerHTML = svg('mic')
-  $('dockDesk').innerHTML = svg('desktop')
+  $('dockTasks').innerHTML = svg('tasks')
   renderDockAudio()
 }
 
@@ -162,47 +175,25 @@ function renderDockAudio () {
   const b = $('dockOut')
   if (!b) return
   b.classList.toggle('is-off', !!vol.m)
-  b.title = vol.v == null ? '音量 / 输出设备' : `音量 ${vol.v}%${vol.m ? ' · 已静音' : ''} · 输出设备`
+  setToolbarTip(b, vol.v == null ? '音量 / 输出设备' : `音量 ${vol.v}%${vol.m ? ' · 已静音' : ''} · 输出设备`)
 }
 
-/* ------------------------------------------------- 左右两列封面 */
+/* ------------------------------------------------- 桌面四列封面 */
 
-/* 桌面常态就是这张参考图的布局：左右各一列封面，中间留壁纸。
+/* 左右各两列封面，中间留壁纸。
    平台图标用来筛「只看这一家的」，点一下切换，再点回到全部。 */
 
 let railSrc = 'all'
 
 const PLAT_DEFS = [
-  { id: 'all', label: '全部游戏', icon: 'grid', acc: 'rgba(255, 255, 255, .86)' },
-  { id: 'steam', label: 'Steam', icon: 'gamepad', acc: '#8ecdf3' },
-  { id: 'epic', label: 'Epic', icon: 'gem', acc: '#c9b8ff' },
-  { id: 'local', label: '本地 / 快捷方式', icon: 'folder', acc: '#9fe0bd' }
+  { id: 'all', label: '全部游戏', icon: 'grid' },
+  { id: 'steam', label: 'Steam', icon: 'gamepad' },
+  { id: 'epic', label: 'Epic', icon: 'gem' },
+  { id: 'local', label: '本地 / 快捷方式', icon: 'folder' }
 ]
 
 function platDefs () {
   return PLAT_DEFS.filter((d) => d.id === 'all' || games.some((g) => inTab(g, d.id)))
-}
-
-function renderPlats () {
-  const defs = platDefs()
-  const box = $('platL')
-  if (!box) return
-  box.innerHTML = ''
-  for (const d of defs) {
-    const b = document.createElement('button')
-    b.className = 'plat-btn'
-    b.dataset.hot = ''
-    b.dataset.src = d.id
-    b.title = d.label
-    b.style.setProperty('--acc', d.acc)
-    b.classList.toggle('is-on', railSrc === d.id)
-    b.innerHTML = svg(d.icon)
-    b.addEventListener('click', () => {
-      railSrc = railSrc === d.id ? 'all' : d.id
-      renderRails()
-    })
-    box.appendChild(b)
-  }
 }
 
 function railList () {
@@ -223,40 +214,48 @@ function sortByArt (list) {
   return list.slice().sort((a, b) => (hasArt(a) ? 0 : 1) - (hasArt(b) ? 0 : 1))
 }
 
-/* 按行数反推封面宽度：竖版卡片，高度 = 宽度 × TILE_RATIO */
-// 每栏几行：4 = 大卡片（默认），5 = 标准，6 = 紧凑
+// Four desktop columns, split into two on either side of the wallpaper.
+function railSide (index) {
+  return index % 4 < 2 ? 0 : 1
+}
+
+function railSlot (index) {
+  return Math.floor(index / 4) * 2 + index % 2
+}
+
 function railRowCount () {
   const n = Number(S && S.cfg && S.cfg.ui && S.cfg.ui.railRows)
-  return n >= 3 && n <= 8 ? n : 4
+  return [3, 4, 5].includes(n) ? n : 4
 }
 
 function fitRail (rows) {
   const host = $('rails')
-  if (!host || !host.clientHeight) return
-  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
-  const cssRatio = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile-ratio'))
-  const ratio = cssRatio > 0 ? cssRatio : 1.45
-  const zoom = uiZoom()
-  // rem 里已经含了整体缩放，先还原成「100% 时的 rem」再算基准尺寸，
-  // 否则卡片会被反推出的宽度抵消掉，拉比例时纹丝不动（以前就是这个毛病）
-  const remBase = rem / zoom
-  const gap = .42 * rem
-  // 与 style.css 里 .rail-grid 的上下 padding 对齐：那圈留白是给悬停放大用的
-  const padV = .55 * rem
-  const avail = host.clientHeight - remBase * .5 - padV * 2
-  const max = 11.4 * remBase
-  const min = 4.6 * remBase
-  // 每行高 = w * ratio，总高 = rows * w * ratio + 行间距
-  let base = rows > 0 ? (avail - (rows - 1) * gap) / (rows * ratio) : max
-  base = Math.max(min, Math.min(max, base))
-  // 基准宽 × 整体缩放 = 实际宽。放大后放不下就滚动，缩小就留白，比例滑块才有反馈
-  const w = Math.max(1, Math.round(base * zoom))
-  document.documentElement.style.setProperty('--rail-w', (w / rem).toFixed(3) + 'rem')
-  // 可视高度锁成「正好 N 行」（按 100% 算），多的整张滚出去，不会在底部露出半张
-  const h = Math.round(rows * base * ratio + (rows - 1) * gap + padV * 2 + remBase * .2)
+  const grid = $('gridL')
+  if (!host || !grid || !host.clientHeight) return
+  const rootStyle = getComputedStyle(document.documentElement)
+  const ratio = parseFloat(rootStyle.getPropertyValue('--tile-ratio')) || 1.5
+  const gridStyle = getComputedStyle(grid)
+  const gap = parseFloat(gridStyle.rowGap) || 12
+  const columnGap = parseFloat(gridStyle.columnGap) || gap
+  const padding = (parseFloat(gridStyle.paddingTop) || 0) + (parseFloat(gridStyle.paddingBottom) || 0)
+  const paddingX = (parseFloat(gridStyle.paddingLeft) || 0) + (parseFloat(gridStyle.paddingRight) || 0)
+  const available = Math.max(1, host.clientHeight - padding - gap * (rows - 1) - 2)
+  const scale = uiZoom()
+  const adaptive = (parseFloat(rootStyle.fontSize) || 16) / 16 / scale
+  // Reserve a central area and size all four columns for the slider's 140% limit.
+  const center = Math.min(innerWidth * .5, 630 * adaptive)
+  const availableWidth = Math.max(1, (host.clientWidth - center - columnGap * 2 - paddingX * 2) / 4)
+  const baseWidth = Math.min(196 * adaptive, availableWidth / 1.4, available / rows / ratio / 1.4)
+  const width = Math.max(1, Math.floor(baseWidth * scale))
+  document.documentElement.style.setProperty('--rail-w', width + 'px')
+  document.documentElement.style.setProperty('--rail-h', (width * ratio) + 'px')
+  const height = Math.ceil(rows * width * ratio + (rows - 1) * gap + padding)
   for (const id of ['gridL', 'gridR']) {
-    const el = $(id)
-    if (el) el.style.maxHeight = h + 'px'
+    const element = $(id)
+    if (element) {
+      element.style.height = height + 'px'
+      element.style.maxHeight = height + 'px'
+    }
   }
 }
 
@@ -300,10 +299,10 @@ function renderRails () {
   const rows = railRowCount()
   // 一屏放 rows 行，多的往下滚（滚轮 / 触控板），不裁也不丢
   const list = railList()
-  // 左右交替分：两侧都能分到封面好看的，不会一边全是色块
+  // Each global row reads left to right across the four desktop columns.
   const left = []
   const right = []
-  list.forEach((g, i) => (i % 2 === 0 ? left : right).push(g))
+  list.forEach((g, i) => (railSide(i) === 0 ? left : right).push(g))
   fitRail(rows)
   // 拖完顺序 / 改个开关会重建一遍卡片，这时候别重播入场动画，不然闪一下
   const quiet = performance.now() - lastRailPaint < 900
@@ -314,13 +313,14 @@ function renderRails () {
   const empty = list.length === 0
   $('rails').hidden = empty
   $('railEmpty').hidden = !empty
-  renderPlats()
+  if ($('railSummary')) $('railSummary').textContent = `${list.length} 个`
+  refreshTileStates()
+  renderFocus()
 }
 
 /* ------------------------------------------------- 拖拽调整卡片位置 */
 
-/* 侧栏是「左栏一张、右栏一张」交替铺的，所以拖拽的其实是「一个全局序号」：
-   把卡片拖到哪一格，就把它插到那一格的位置，两栏会跟着整体错位重排。
+/* 四列共享一个全局顺序。拖到哪一格，就插到那一格，再按每侧两列排布。
    松手后整份顺序存进配置，下次启动还是这个样子。 */
 
 const tileMap = new Map() // game.id -> 卡片元素
@@ -471,11 +471,11 @@ function placeTiles (animate) {
   DND.list.forEach((g, i) => {
     const el = tileMap.get(String(g.id))
     if (!el || el === DND.el) return
-    ;(i % 2 === 0 ? wantL : wantR).push(el)
+    ;(railSide(i) === 0 ? wantL : wantR).push(el)
   })
   if (DND.hole) {
-    const col = DND.idx % 2 === 0 ? wantL : wantR
-    const at = Math.min(col.length, Math.floor(Math.max(0, DND.idx) / 2))
+    const col = railSide(DND.idx) === 0 ? wantL : wantR
+    const at = Math.min(col.length, railSlot(Math.max(0, DND.idx)))
     col.splice(at, 0, DND.hole)
   }
   // FLIP：先记下每张卡原来的位置，DOM 搬完后再让它从原位滑回来
@@ -535,7 +535,7 @@ function settleTiles () {
   DND.list.forEach((g, i) => {
     const n = String(g.id) === String(el.dataset.id) ? el : tileMap.get(String(g.id))
     if (!n) return
-    ;(i % 2 === 0 ? wantL : wantR).push(n)
+    ;(railSide(i) === 0 ? wantL : wantR).push(n)
   })
   ;[[L, wantL], [R, wantR]].forEach(([box, want]) => {
     want.forEach((n, i) => {
@@ -630,12 +630,19 @@ function inTab (g, tab) {
 }
 
 function viewGames () {
-  const q = libQuery.trim().toLowerCase()
-  return games.filter((g) => {
+  const normalize = (value) => String(value || '').normalize('NFKC').toLocaleLowerCase()
+  const terms = normalize(libQuery).trim().split(/\s+/).filter(Boolean)
+  const list = games.filter((g) => {
     if (!inTab(g, libSrc)) return false
-    if (!q) return true
-    return String(g.name || '').toLowerCase().includes(q)
+    const name = normalize(g.name)
+    return terms.every((term) => name.includes(term))
   })
+  if (libOrder === 'name') list.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-CN', { numeric: true, sensitivity: 'base' }))
+  if (libOrder === 'recent') {
+    const played = (game) => typeof game.playedAt === 'number' ? game.playedAt : (Date.parse(game.playedAt) || 0)
+    list.sort((a, b) => played(b) - played(a))
+  }
+  return list
 }
 
 function renderChips () {
@@ -662,8 +669,11 @@ function renderChips () {
 function renderLibrary () {
   const grid = $('libGrid')
   const empty = $('libEmpty')
+  const focusedId = grid.contains(document.activeElement) ? document.activeElement.dataset.id : null
   grid.innerHTML = ''
-  $('libCount').textContent = games.length ? `${games.length} 个` : ''
+  $('libCount').textContent = `${games.length} 项`
+  $('libSort').value = libOrder
+  $('libSearchClear').hidden = !libQuery
   renderChips()
 
   libView = viewGames()
@@ -673,16 +683,17 @@ function renderLibrary () {
     empty.hidden = false
     $('libEmptyTitle').textContent = games.length ? '没有匹配的游戏' : '还没有游戏'
     $('libEmptySub').textContent = games.length
-      ? '换个关键词，或者切回「全部」'
+      ? '换个关键词，或选择左侧的「全部」。'
       : '从 Steam / Epic 导入，或者扫描开始菜单里已经装好的程序'
-    $('libEmptyBtn').hidden = !!games.length
+    $('libEmptyBtn').hidden = false
+    $('libEmptyBtn').textContent = games.length ? '清除搜索与筛选' : '打开设置 →「资源库」'
     $('libSub').textContent = games.length ? '换个关键词试试' : '先往库里放点东西'
     $('libGlow').classList.remove('on')
     return
   }
 
   empty.hidden = true
-  $('libSub').textContent = filtered ? `筛选出 ${libView.length} 个 · 右键更多操作` : '点封面直接启动 · 右键更多操作'
+  $('libSub').textContent = filtered ? `${libView.length} 项匹配的收藏` : '选择一段旅程'
 
   libView.forEach((g, i) => grid.appendChild(makeTile(g, i)))
 
@@ -691,11 +702,16 @@ function renderLibrary () {
   add.className = 'tile tile-add'
   add.dataset.hot = ''
   add.title = '打开设置添加游戏'
-  add.innerHTML = `<div class="tile-art">${svg('plus')}</div><div class="tile-name">添加游戏</div>`
+  add.innerHTML = `<div class="tile-art">${svg('plus')}</div><span class="tile-caption"><span class="tile-name">添加游戏</span><span class="tile-meta">打开资源库设置</span></span>`
   add.addEventListener('click', () => auraCall('openSettings'))
   grid.appendChild(add)
 
   setAmbient(libView[0])
+  if (focusedId) {
+    const tile = [...grid.children].find((el) => el.dataset.id === focusedId)
+    if (tile) tile.focus({ preventScroll: true })
+    else $('libSearch').focus({ preventScroll: true })
+  }
 }
 
 /* 一张封面卡片：两侧栏和整页库共用，单击直接启动 */
@@ -704,13 +720,19 @@ function makeTile (g, i, quiet) {
   b.className = 'tile'
   b.dataset.hot = ''
   b.dataset.id = g.id
+  b.classList.toggle('is-launching', launchingGames.has(g.id))
+  b.setAttribute('aria-busy', String(launchingGames.has(g.id)))
   b._game = g // 触屏长按弹菜单时要从元素反查游戏
-  b.title = `${g.name}\n${sourceLabel(g)}${g.target ? '\n' + g.target : ''}`
+  b.title = `${g.name} · ${sourceLabel(g)}`
+  b.setAttribute('aria-label', `${g.name} · ${sourceLabel(g)}`)
   b.style.setProperty('--h', hueOf(g))
-  b.style.animationDelay = Math.min((i || 0) * 12, 240) + 'ms'
+  b.style.animationDelay = Math.min((i || 0) * 12, 180) + 'ms'
   if (quiet) b.classList.add('no-in')
-  // 用 <img> 而不是 background-image：封面文件丢了还能回落到线上封面 / 图标 / 文字块
-  b.innerHTML = tileArtHtml(g) + `<div class="tile-name">${esc(g.name)}</div>`
+  b.innerHTML = tileArtHtml(g) +
+    `<span class="tile-caption"><span class="tile-name">${esc(g.name)}</span><span class="tile-meta">${esc(sourceLabel(g))}</span></span>` +
+    `<span class="tile-open" aria-hidden="true">${svg('chevR')}</span><span class="tile-live" aria-hidden="true"></span>`
+  const running = apps[g.id]
+  b.classList.toggle('is-running', !!(running && (running.h != null || running.tray)))
 
   const img = b.querySelector('.tile-img')
   if (img) {
@@ -725,9 +747,9 @@ function makeTile (g, i, quiet) {
     })
   }
 
-  b.addEventListener('pointerenter', () => { setAmbient(g); showAppBubble(b, g) })
-  b.addEventListener('focus', () => setAmbient(g))
-  b.addEventListener('pointerleave', () => { if (hoverGame === g) scheduleBubbleHide() })
+  b.addEventListener('pointerenter', () => { setAmbient(g); setFocusGame(g); showAppBubble(b, g) })
+  b.addEventListener('focus', () => { setAmbient(g); setFocusGame(g) })
+  b.addEventListener('pointerleave', () => { if (hoverGame === g) scheduleBubbleHide(); setFocusGame(null) })
   b.addEventListener('click', () => {
     // 刚刚拖完的那一下不算点击
     if (performance.now() < DND.suppressUntil) return
@@ -751,6 +773,13 @@ function appStateText (a) {
   if (a.fg) return '运行中 · 正在前台'
   if (a.min) return '运行中 · 最小化'
   return '运行中 · 在后台'
+}
+
+function refreshTileStates () {
+  for (const tile of document.querySelectorAll('.tile[data-id]')) {
+    const state = apps[tile.dataset.id]
+    tile.classList.toggle('is-running', !!(state && (state.h != null || state.tray)))
+  }
 }
 
 let bubbleShotTimer = null
@@ -861,7 +890,8 @@ function tileArtHtml (g) {
     return `<div class="tile-art"><img class="tile-img" src="${esc(g.coverUrl || g.coverRemote)}" alt="" loading="lazy" draggable="false"></div>`
   }
   if (g.iconUrl) return iconArtHtml(g)
-  return `<div class="tile-art"><div class="tile-fallback">${esc(g.name)}</div></div>`
+  const initial = String(g.name || '?').trim().slice(0, 1).toUpperCase()
+  return `<div class="tile-art"><div class="tile-fallback" data-initial="${esc(initial)}">${esc(initial)}</div></div>`
 }
 
 /* 没有海报的程序：原图标居中，同一张图放大 + 模糊当背景，比纯色块有辨识度 */
@@ -885,7 +915,8 @@ function downgradeArt (b, g) {
   }
   if (box.querySelector('.tile-fallback')) return
   box.className = 'tile-art'
-  box.innerHTML = `<div class="tile-fallback">${esc(g.name)}</div>`
+  const initial = String(g.name || '?').trim().slice(0, 1).toUpperCase()
+  box.innerHTML = `<div class="tile-fallback">${esc(initial)}</div>`
 }
 
 /* 只是背景氛围色，不参与任何选中逻辑 */
@@ -896,15 +927,42 @@ function setAmbient (g) {
     glow.style.backgroundImage = `url("${g.coverUrl}")`
     glow.classList.add('on')
   } else if (g.hue != null) {
-    glow.style.backgroundImage = `linear-gradient(140deg, hsl(${g.hue} 70% 55%), hsl(${(g.hue + 50) % 360} 65% 26%))`
+    glow.style.backgroundImage = 'linear-gradient(140deg, var(--accent), var(--panel))'
     glow.classList.add('on')
   } else {
     glow.classList.remove('on')
   }
 }
 
+/* 桌面中央的信息区：鼠标停在哪张封面就显示哪款，没悬停时显示最近在玩的。
+   两列封面中间那块空间本来就空着，放这个比留白有用。 */
+let focusGame = null
+
+function renderFocus () {
+  const box = $('focus')
+  if (!box) return
+  // 只在真的悬停到某张封面时出现：默认挑一款塞在中间反而像「选错了东西」
+  const g = focusGame
+  if (!g || libOpen) { box.hidden = true; return }
+  box.hidden = false
+  $('focusKicker').textContent = sourceLabel(g)
+  $('focusTitle').textContent = g.name || ''
+  const parts = []
+  const a = apps[g.id]
+  if (a && (a.h != null || a.tray)) parts.push(appStateText(a))
+  else if (g.playedAt) parts.push('上次启动 ' + new Date(g.playedAt).toLocaleDateString('zh-CN'))
+  $('focusMeta').textContent = parts.join(' · ')
+}
+
+function setFocusGame (g) {
+  if (focusGame === g) return
+  focusGame = g
+  renderFocus()
+}
+
 function openLib () {
   if (libOpen) { closeLib(); return }
+  libraryReturnFocus = document.activeElement
   games = gameList()
   libOpen = true
   libQuery = ''
@@ -916,6 +974,11 @@ function openLib () {
   renderLibrary()
   renderDock()
   $('libScroll').scrollTop = 0
+  $('libSearch').focus({ preventScroll: true })
+  const focused = auraCall('setLibraryOpen', true)
+  if (focused && focused.then) focused.then(() => {
+    if (libOpen) $('libSearch').focus({ preventScroll: true })
+  }).catch((err) => reportErr('library-focus', err))
   // 整块面板都在吃鼠标，热区切到全窗
   scheduleShape()
 }
@@ -923,6 +986,8 @@ function openLib () {
 function closeLib () {
   if (!libOpen) return
   libOpen = false
+  const released = auraCall('setLibraryOpen', false)
+  if (released && released.catch) released.catch((err) => reportErr('library-focus', err))
   hideCtx()
   hideAppBubble()
   $('library').hidden = true
@@ -930,6 +995,12 @@ function closeLib () {
   $('libGlow').classList.remove('on')
   renderDock()
   renderRails()
+  if (libraryReturnFocus && libraryReturnFocus.isConnected && libraryReturnFocus !== document.body) {
+    libraryReturnFocus.focus({ preventScroll: true })
+  } else if (!$('dock').hidden) {
+    $('dockLib').focus({ preventScroll: true })
+  }
+  libraryReturnFocus = null
   scheduleShape()
 }
 
@@ -937,9 +1008,10 @@ function closeLib () {
 function moveFocus (delta) {
   const els = [...$('libGrid').children]
   if (!els.length) return
-  let i = els.indexOf(document.activeElement)
-  if (i < 0) i = 0
-  const next = Math.max(0, Math.min(els.length - 1, i + delta))
+  const i = els.indexOf(document.activeElement)
+  const next = i < 0
+    ? (delta < 0 ? els.length - 1 : 0)
+    : Math.max(0, Math.min(els.length - 1, i + delta))
   els[next].focus({ preventScroll: false })
 }
 
@@ -994,9 +1066,8 @@ async function ctxAction (act) {
   hideCtx()
   if (!g) return
   if (act === 'launch') {
-    const tile = [...$('libGrid').children].find((el) => el.dataset.id === g.id)
-    if (tile) onLaunch(tile, g)
-    else window.aura.launch(g.id)
+    const tile = [...document.querySelectorAll('.tile')].find((el) => el.dataset.id === String(g.id))
+    await onLaunch(tile, g)
     return
   }
   if (act === 'reveal') {
@@ -1010,29 +1081,42 @@ async function ctxAction (act) {
   }
 }
 
+function markLaunching (id, busy) {
+  for (const tile of document.querySelectorAll('.tile')) {
+    if (tile.dataset.id !== String(id)) continue
+    tile.classList.toggle('is-launching', busy)
+    tile.setAttribute('aria-busy', String(busy))
+  }
+}
+
 async function onLaunch (tile, game) {
   hideCtx()
-  // 已在运行（有窗口可切）：卡片就是任务切换入口——切到那个窗口，而不是再开一个
+  if (launchingGames.has(game.id)) return
   const a = apps[game.id]
   if (a && a.h != null) {
     toast('正在切换到「' + game.name + '」')
-    window.aura.toggleApp(game.id)
+    auraCall('toggleApp', game.id)
     if (libOpen) closeLib()
     return
   }
-  // 托盘驻留 / 无窗口：只能重新拉起（多半会被已运行实例接管）
-  tile.classList.remove('pulse')
-  void tile.offsetWidth
-  tile.classList.add('pulse')
-  const res = await window.aura.launch(game.id)
-  if (res && !res.ok) {
-    toast(res.message || '启动失败')
-    return
-  }
-  setTimeout(() => {
+  launchingGames.add(game.id)
+  markLaunching(game.id, true)
+  toast('正在启动「' + game.name + '」')
+  try {
+    const res = await window.aura.launch(game.id)
+    if (!res || !res.ok) {
+      toast((res && res.message) || '启动失败，请重试')
+      return
+    }
+    toast('已启动「' + game.name + '」')
     if (libOpen) closeLib()
-    tile.classList.remove('pulse')
-  }, 320)
+  } catch (err) {
+    reportErr('launch', err)
+    toast('启动失败：' + ((err && err.message) || '请重试'))
+  } finally {
+    launchingGames.delete(game.id)
+    markLaunching(game.id, false)
+  }
 }
 
 /* ---------------------------------------------------------- 播放器 */
@@ -1113,7 +1197,7 @@ function renderPlayerMeta () {
     // 没歌时整块变成「打开 Listen1」的入口，别只留一行灰字
     box.classList.add('is-empty')
     $('pTitle').textContent = '未在播放'
-    $('pArtist').textContent = S.musicSource === 'local' ? '点击打开 Listen1（本地音乐在设置里添加目录）' : '点击这里打开 Listen1'
+    $('pArtist').textContent = S.musicSource === 'local' ? '本地音乐 · 在设置里添加目录' : '打开 Listen1'
     cover.style.backgroundImage = ''
     cover.innerHTML = svg('note')
     return
@@ -1330,12 +1414,98 @@ function startClock () {
   }
   tick()
   setInterval(tick, 1000)
-  $('cWeather').innerHTML = `${svg('sun')} 24°`
+  $('cWeather').hidden = true
+  document.querySelector('.clock-dot').hidden = true
+}
+
+/* ------------------------------------------------------ Recently added files */
+
+let recentState = { enabled: true, items: [], sources: [], scanning: true, error: '' }
+let recentLoading = false
+
+function addedTimeLabel (value) {
+  const elapsed = Math.max(0, Date.now() - Number(value || 0))
+  if (elapsed < 60000) return '刚刚'
+  if (elapsed < 3600000) return Math.floor(elapsed / 60000) + ' 分钟前'
+  if (elapsed < 86400000) return Math.floor(elapsed / 3600000) + ' 小时前'
+  if (elapsed < 604800000) return Math.floor(elapsed / 86400000) + ' 天前'
+  return new Date(Number(value)).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' })
+}
+
+function recentSizeLabel (value) {
+  const bytes = Math.max(0, Number(value) || 0)
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB'
+  return Math.ceil(bytes / 1024) + ' KB'
+}
+
+function renderRecentFiles () {
+  const panel = $('recentFiles')
+  if (!panel) return
+  panel.hidden = S?.cfg?.ui?.showRecentFiles === false
+  if (panel.hidden) return
+  const items = Array.isArray(recentState.items) ? recentState.items : []
+  const sources = Array.isArray(recentState.sources) ? recentState.sources : []
+  const list = $('recentList')
+  list.innerHTML = items.map(item => {
+    const source = sources.find(value => value.id === item.source)?.label || (item.source === 'desktop' ? '桌面' : '下载')
+    const extension = String(item.extension || 'FILE').replace(/^\./, '').slice(0, 4).toUpperCase()
+    return `<div class="recent-row" role="listitem"><button class="recent-open" type="button" data-recent-id="${esc(item.id)}" data-recent-action="open" aria-label="打开 ${esc(item.name)}"><span class="recent-type" aria-hidden="true">${esc(extension)}</span><span class="recent-copy"><span class="recent-name">${esc(item.name)}</span><span class="recent-meta">${esc(source)} · ${esc(addedTimeLabel(item.addedAt))} · ${esc(recentSizeLabel(item.size))}</span></span></button><button class="recent-reveal" type="button" data-recent-id="${esc(item.id)}" data-recent-action="reveal" aria-label="定位 ${esc(item.name)}" title="在文件夹中定位">${svg('folder')}</button></div>`
+  }).join('')
+  const status = $('recentStatus')
+  status.hidden = items.length > 0 && !recentState.error
+  status.textContent = recentState.error ? '部分文件夹暂时未就绪，点刷新重试。' : recentState.scanning || recentLoading ? '正在读取桌面与下载…' : '新添加到桌面或下载的文件会出现在这里。'
+  $('recentRefresh').disabled = !!recentState.scanning || recentLoading
+  $('recentRefresh').setAttribute('aria-busy', String(!!recentState.scanning || recentLoading))
+}
+
+async function loadRecentFiles (refresh = false) {
+  if (recentLoading || S?.cfg?.ui?.showRecentFiles === false) return
+  recentLoading = true
+  renderRecentFiles()
+  try {
+    const value = await auraCall(refresh ? 'refreshRecentFiles' : 'recentFiles')
+    if (value && Array.isArray(value.items)) recentState = value
+    else recentState = { ...recentState, items: [], scanning: false, error: 'unavailable' }
+  } catch {
+    recentState = { ...recentState, scanning: false, error: 'unavailable' }
+  } finally {
+    recentLoading = false
+    renderRecentFiles()
+  }
+}
+
+function setupRecentFiles () {
+  $('recentRefresh').innerHTML = svg('refresh')
+  $('recentRefresh').addEventListener('click', () => loadRecentFiles(true))
+  $('recentList').addEventListener('click', async event => {
+    const button = event.target.closest('button[data-recent-id]')
+    if (!button || button.disabled) return
+    button.disabled = true
+    try {
+      const method = button.dataset.recentAction === 'reveal' ? 'revealRecentFile' : 'openRecentFile'
+      const result = await auraCall(method, button.dataset.recentId)
+      if (!result?.ok) {
+        const moved = ['FILE_MISSING', 'FILE_CHANGED', 'INVALID_ID'].includes(result?.code)
+        toast(moved ? '文件已移走或更名，正在更新列表。' : '文件操作未完成，请刷新后重试。')
+        if (moved) loadRecentFiles(true)
+      }
+    } catch { toast('文件操作未完成，请刷新后重试。') }
+    finally { button.disabled = false }
+  })
+  if (typeof window.aura.onRecentFiles === 'function') {
+    window.aura.onRecentFiles(value => {
+      if (value && Array.isArray(value.items)) { recentState = value; renderRecentFiles() }
+    })
+  }
+  loadRecentFiles()
 }
 
 /* ------------------------------------------------------------ 渲染入口 */
 
 function render () {
+  const cardOpacity = S.cfg.ui.cardOpacity
+  document.documentElement.style.setProperty('--card-opacity', Number.isFinite(cardOpacity) ? Math.max(0, Math.min(1, cardOpacity)) : 1)
+  window.auraTheme?.setOpacity(S.cfg.ui.panelOpacity)
   applyScale()
   applyWallpaper()
   document.body.classList.toggle('lowfx', !!S.cfg.ui.lowFx)
@@ -1348,6 +1518,7 @@ function render () {
   $('player').hidden = ui.showPlayer === false
   $('clockbox').hidden = ui.showClock === false
   if (ui.showLyrics === false) $('lyrics').hidden = true
+  renderRecentFiles()
 
   if (libOpen) {
     games = gameList()
@@ -1383,6 +1554,7 @@ function setupLauncher () {
   // 运行状态推送：刷新悬停气泡（所有软件都要有，不只是有窗口句柄的那些）
   on('onApps', (m) => {
     apps = m || {}
+    refreshTileStates()
     refreshHoverBubble()
   })
   // 切换结果反馈：切不动时直接告诉用户原因
@@ -1405,7 +1577,7 @@ function setupLauncher () {
 
   // 初始状态
   const st = call('appState')
-  if (st && st.then) st.then((m) => { apps = m || {} }).catch(() => {})
+  if (st && st.then) st.then((m) => { apps = m || {}; refreshTileStates() }).catch(() => {})
   const vs = call('volumeState')
   if (vs && vs.then) vs.then((s) => { vol = s || vol; renderCtlVol() }).catch(() => {})
   const fg = call('fgInfo')
@@ -1428,10 +1600,16 @@ let lastFg = null
 function bindDevPop () {
   $('dockOut').addEventListener('click', () => toggleDevPop('out'))
   $('dockIn').addEventListener('click', () => toggleDevPop('in'))
-  $('dockDesk').addEventListener('click', () => {
+  $('dockTasks').addEventListener('click', async () => {
+    const button = $('dockTasks')
+    if (button.disabled) return
+    button.disabled = true
     closeDevPop()
-    auraCall('showDesktop')
-    toast('显示桌面')
+    try {
+      const result = await auraCall('openTaskManager')
+      if (!result?.ok) toast(result?.message || '打开任务管理器失败，请重试')
+    } catch { toast('打开任务管理器失败，请重试') }
+    finally { button.disabled = false }
   })
   $('devPopClose').addEventListener('click', () => closeDevPop())
 
@@ -1496,8 +1674,8 @@ function positionDevPop () {
   if (!b.width) return
   const w = pop.offsetWidth || 248
   const h = pop.offsetHeight || 200
-  const left = Math.max(8, Math.min(window.innerWidth - w - 12, b.right + 12))
-  const top = Math.max(12, Math.min(window.innerHeight - h - 12, b.top + b.height / 2 - h / 2))
+  const left = Math.max(12, Math.min(window.innerWidth - w - 12, b.left + b.width / 2 - w / 2))
+  const top = Math.max(12, Math.min(window.innerHeight - h - 12, b.top - h - 14))
   pop.style.left = Math.round(left) + 'px'
   pop.style.top = Math.round(top) + 'px'
 }
@@ -1579,7 +1757,7 @@ function hitHot (x, y) {
  * （tooltip 失去内容必然消失），回到热区再还回去；主进程另有 sendInputEvent 兜底 */
 function sweepTitles (off) {
   try {
-    for (const el of document.querySelectorAll('[title]')) {
+    for (const el of document.querySelectorAll('[title], [data-title]')) {
       if (off) {
         if (el.hasAttribute('title')) {
           el.dataset.title = el.getAttribute('title')
@@ -1596,6 +1774,7 @@ function sweepTitles (off) {
 function applyMouseHot (hot) {
   if (hot === mouseHot) return
   mouseHot = hot
+  document.body.classList.toggle('mouse-hot', hot)
   sweepTitles(!hot) // 离开热区清 title 杀残留 tooltip，回来再还原
   try { window.aura.ignoreMouse(!hot) } catch {}
 }
@@ -1643,6 +1822,8 @@ function bindShape () {
     attributeFilter: ['hidden', 'class', 'style']
   })
   window.addEventListener('resize', scheduleShape)
+  window.addEventListener('blur', () => applyMouseHot(false))
+  document.addEventListener('visibilitychange', () => { if (document.hidden) applyMouseHot(false) })
   window.addEventListener('contextmenu', (e) => e.preventDefault())
 
   // 穿透状态下 forward 仍转发 mousemove；可点状态下窗口正常收。两种状态都能走到这
@@ -2077,10 +2258,12 @@ async function boot () {
   S.cfg = S.cfg || {}
   S.cfg.ui = S.cfg.ui || {}
   S.cfg.wallpaper = S.cfg.wallpaper || {}
+  if (S.recentFiles && Array.isArray(S.recentFiles.items)) recentState = S.recentFiles
   games = gameList()
 
   await new Promise((r) => requestAnimationFrame(r))
   render()
+  setupRecentFiles()
   startClock()
   setupPlayer()
   bindShape()
@@ -2092,32 +2275,60 @@ async function boot () {
 
   $('dockLib').addEventListener('click', openLib)
   $('dockSet').addEventListener('click', () => auraCall('openSettings'))
-  $('dockHide').addEventListener('click', () => window.aura.hide())
+  $('railAll').addEventListener('click', openLib)
+  $('libManage').addEventListener('click', () => auraCall('openSettings'))
+  $('libSort').addEventListener('change', (event) => {
+    libOrder = ['name', 'recent'].includes(event.target.value) ? event.target.value : 'default'
+    renderLibrary()
+    $('libScroll').scrollTop = 0
+  })
+  $('libSort').addEventListener('keydown', (event) => event.stopPropagation())
 
   $('libBack').innerHTML = svg('chevL')
   $('libBack').addEventListener('click', () => closeLib())
   $('libSearchIco').innerHTML = svg('search')
-  $('libSearch').addEventListener('input', (e) => {
-    libQuery = e.target.value || ''
+  const updateSearch = () => {
+    libQuery = $('libSearch').value || ''
     renderLibrary()
+    $('libScroll').scrollTop = 0
+  }
+  $('libSearch').addEventListener('input', (e) => { if (!e.isComposing) updateSearch() })
+  $('libSearch').addEventListener('compositionend', updateSearch)
+  $('libSearchClear').addEventListener('click', () => {
+    $('libSearch').value = ''
+    updateSearch()
+    $('libSearch').focus()
   })
   $('libSearch').addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return
     if (e.key === 'Escape') {
+      e.preventDefault()
       e.stopPropagation()
+      if ($('ctx').hidden === false) { hideCtx(); return }
       if ($('libSearch').value) {
         $('libSearch').value = ''
-        libQuery = ''
-        renderLibrary()
-      } else {
-        $('libSearch').blur()
-      }
+        updateSearch()
+      } else closeLib()
+    } else if (e.key === 'ArrowDown' && libView.length) {
+      e.preventDefault()
+      e.stopPropagation()
+      moveFocus(1)
+    } else if (e.key === 'Enter' && !e.repeat && libView.length) {
+      e.preventDefault()
+      onLaunch($('libGrid').firstElementChild, libView[0])
     }
   })
   $('libScroll').addEventListener('scroll', () => {
     if (!$('ctx').hidden) hideCtx()
   }, { passive: true })
 
-  $('libEmptyBtn').addEventListener('click', () => auraCall('openSettings'))
+  $('libEmptyBtn').addEventListener('click', () => {
+    if (!games.length) { auraCall('openSettings'); return }
+    libSrc = 'all'
+    $('libSearch').value = ''
+    updateSearch()
+    $('libSearch').focus()
+  })
   $('railEmptyBtn').addEventListener('click', () => auraCall('openSettings'))
 
   $('ctxLaunch').addEventListener('click', () => ctxAction('launch'))
@@ -2132,11 +2343,10 @@ async function boot () {
     hideCtx()
   }, true)
 
-  // 点空白处退出库；点菜单/卡片不算
+  // Keep the library open when clicking between cards; Back and Esc return to desktop.
   $('library').addEventListener('click', (e) => {
-    if (e.target.closest('.tile, .lib-back, .lib-search, .chip, .lib-empty-btn, .ctx')) return
-    if ($('ctx').hidden === false) { hideCtx(); return }
-    closeLib()
+    if (e.target.closest('.tile, .lib-sidebar, .lib-head, .lib-toolbar, .lib-empty, .lib-footer, .ctx')) return
+    if ($('ctx').hidden === false) hideCtx()
   })
   $('library').addEventListener('contextmenu', (e) => {
     if (e.target.closest('.tile')) return
@@ -2147,11 +2357,23 @@ async function boot () {
   // 键盘：方向键在网格里走、Esc 退出、/ 搜索、PageUp/Down 翻页
   document.addEventListener('keydown', (e) => {
     if (!libOpen) {
-      // 桌面模式：Esc 也能收掉右键菜单
+      const editing = e.target && e.target.closest && e.target.closest('input, textarea, select, [contenteditable=true]')
+      if (!editing && !e.isComposing && (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f'))) {
+        e.preventDefault()
+        openLib()
+        return
+      }
       if (e.key === 'Escape' && !$('ctx').hidden) { hideCtx(); e.preventDefault() }
       return
     }
+    if (e.isComposing || e.keyCode === 229) return
     const inSearch = document.activeElement === $('libSearch')
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      e.preventDefault()
+      $('libSearch').focus()
+      $('libSearch').select()
+      return
+    }
     if (e.key === 'Escape') {
       if ($('ctx').hidden === false) { hideCtx(); return }
       if (inSearch) return
@@ -2196,10 +2418,13 @@ async function boot () {
   startPadWatch()
 
   window.aura.onConfig((p) => {
+    const recentWasHidden = S.cfg.ui.showRecentFiles === false
     const prevId = S.track ? S.track.id : null
     const prevUrl = S.track ? S.track.url : ''
     S = { ...S, ...p }
+    if (p.recentFiles && Array.isArray(p.recentFiles.items)) recentState = p.recentFiles
     render()
+    if (recentWasHidden && S.cfg.ui.showRecentFiles !== false) loadRecentFiles()
     const nextId = S.track ? S.track.id : null
     const nextUrl = S.track ? S.track.url : ''
     if (nextId !== prevId || nextUrl !== prevUrl) {

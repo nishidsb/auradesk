@@ -14,6 +14,7 @@ const fs = require('node:fs')
 const { pathToFileURL } = require('node:url')
 
 const store = require('./store')
+const appearance = require('./appearance')
 const library = require('./library')
 const steam = require('./sources/steam')
 const epic = require('./sources/epic')
@@ -24,6 +25,7 @@ const lyrics = require('./lyrics')
 const icons = require('./icons')
 const taskbar = require('./launcher')
 const edgebar = require('./edgebar')
+const { createRecentFiles } = require('./recentFiles')
 const { log } = require('./logger')
 
 const CAPTURE = process.argv.includes('--capture')
@@ -45,6 +47,7 @@ const overlayWins = new Map() // key -> win
 const winKey = new Map() // webContents.id -> key
 let settingsWin = null
 let rebuildTimer = null
+let recentFiles = null
 
 const playback = {
   index: 0,
@@ -100,7 +103,8 @@ function assignDisplayKeys (displays) {
   displayKeyCache.clear()
   const sorted = [...displays].sort((a, b) => (a.bounds.x - b.bounds.x) || (a.bounds.y - b.bounds.y))
   for (const d of sorted) {
-    let key = edidKeyOf(d) || 'd' + d.id
+    // 0.4.2：EDID → 几何 → id 三级回落（id 会漂，只当最后一根稻草）
+    let key = edidKeyOf(d) || geoKeyOf(d) || 'd' + d.id
     const n = used.get(key) || 0
     used.set(key, n + 1)
     if (n > 0) key += '_' + n // 两台完全同型号同序列号的显示器才走这里
@@ -108,14 +112,41 @@ function assignDisplayKeys (displays) {
   }
 }
 
+/**
+ * 几何键：位置 + 尺寸。
+ *
+ * 0.4.2 起作为「EDID 拿不到时的主力键」——实测这台机器上 Electron 的 `display.edid`
+ * **一个都拿不到**（日志：两块屏全是 `edid=(无)`），所以老逻辑一路回落到 `'d' + display.id`。
+ * 而 display.id 是会漂的：配置里已经攒出 5 个 `d<id>` 键（d1769019912 / d1624076786 /
+ * d4035016972 / d2595949311 / d742434089），只有 2 块屏，剩下 3 个全是历史漂移的孤儿。
+ *
+ * 漂移的后果不是「配置丢」，而是**主屏多出一份默认配置**：
+ * id 一变 → 新键 → ensureDisplay 用 DEFAULT_DISPLAY（其中 ui.enabled 默认 **true**）→
+ * 主屏（他明明关掉了）自己把界面建出来 ⇒ 表现就是「小窗口又回到主屏了」。
+ *
+ * 屏幕摆在哪是用户真实且稳定的事实（主屏 x=0、左侧副屏 x=-2560），比 id 可靠得多。
+ */
+function geoKeyOf (display) {
+  const b = display && display.bounds
+  if (!b) return null
+  return 'g' + b.x + '_' + b.y + '_' + b.width + 'x' + b.height
+}
+
 function displayKey (display) {
   if (displayKeyCache.has(display.id)) return displayKeyCache.get(display.id)
-  return edidKeyOf(display) || 'd' + display.id
+  return edidKeyOf(display) || geoKeyOf(display) || 'd' + display.id
 }
 
 /**
  * 老配置的键是 display.id（跨重启不稳定）。启动时对不上号的屏幕，
  * 按上一次记录的分辨率/几何信息找回旧配置条目并搬到新键下。
+ *
+ * 0.4.2：**这里原来是「重启后小窗口又跑回主屏」的根因**。
+ *   `lastBounds` 只存了 { w, h }，而用户三块屏分辨率完全相同（2560×1440 ×3），
+ *   签名一样 → free.find() 捞到哪条算哪条，于是副屏的配置被搬到别块屏，
+ *   主屏反倒继承了「副屏」的设置；下一轮再漂一次，配置里就攒出 5 个对不上号的键。
+ *   现在：记录并优先精确匹配全几何 (x,y,w,h)；退到同分辨率时**只在候选唯一时**才搬，
+ *   有歧义就不动（宁可这块屏用默认值，也不要把别人的设置搬过来）。
  */
 function reconcileDisplayKeys () {
   const cfg = store.get()
@@ -124,24 +155,39 @@ function reconcileDisplayKeys () {
   const free = Object.keys(cfg.displays).filter((k) => !curKeys.has(k))
   if (!free.length) return
   let moved = 0
+  const sigOf = (b) => (b ? b.w + 'x' + b.h + '@' + b.x + ',' + b.y : '')
   for (const d of displays) {
     const key = displayKey(d)
     if (cfg.displays[key]) continue
-    const sig = d.bounds.width + 'x' + d.bounds.height
-    const hit = free.find((k) => {
+    const b = d.bounds
+    const full = b.width + 'x' + b.height + '@' + b.x + ',' + b.y
+    // ① 全几何精确匹配（0.4.2 起 lastBounds 带 x/y）
+    let hit = free.find((k) => {
       const lb = cfg.displays[k] && cfg.displays[k].lastBounds
-      return lb && (lb.w + 'x' + lb.h) === sig
+      return lb && lb.x != null && sigOf(lb) === full
     })
+    // ② 退到分辨率匹配，但只在候选唯一时才搬——三块同分辨率屏就是在这里出的事
+    if (!hit) {
+      const cands = free.filter((k) => {
+        const lb = cfg.displays[k] && cfg.displays[k].lastBounds
+        return lb && (lb.w + 'x' + lb.h) === (b.width + 'x' + b.height)
+      })
+      if (cands.length === 1) hit = cands[0]
+      else if (cands.length > 1) {
+        log('[display] ' + full + ' 命中 ' + cands.length + ' 个同分辨率候选，无法判定是哪块 → 不迁移（避免把副屏设置搬到主屏）')
+      }
+    }
     if (hit) {
       cfg.displays[key] = cfg.displays[hit]
       delete cfg.displays[hit]
       free.splice(free.indexOf(hit), 1)
       moved++
+      log('[display] 配置迁移 ' + hit + ' → ' + key + '（' + full + '）')
     }
   }
   if (moved) {
     store.save()
-    console.log('[display] 按几何信息迁移了 ' + moved + ' 个屏幕配置')
+    log('[display] 按几何信息迁移了 ' + moved + ' 个屏幕配置')
   }
 }
 
@@ -311,7 +357,8 @@ function payloadForKey (key) {
       : { ...playback, trackId: track ? track.id : null },
     isOwner: key === ownerKey() || key === 'demo',
     padHost: padHostKey(),
-    widgets: cfg.global.widgetIds || []
+    widgets: cfg.global.widgetIds || [],
+    recentFiles: recentSnapshotFor(key)
   }
 }
 
@@ -321,6 +368,51 @@ function broadcast (channel, data, exceptId = null) {
     if (exceptId && win.webContents.id === exceptId) continue
     win.webContents.send(channel, data)
   }
+}
+
+/* ------------------------------------------------------ Recently added files */
+
+function emptyRecentSnapshot () {
+  return { enabled: false, items: [], sources: [], scanning: false, error: '' }
+}
+
+function recentSnapshotFor (key) {
+  if (!recentFiles || store.displayCfg(key).ui.showRecentFiles === false) return emptyRecentSnapshot()
+  return recentFiles.snapshot()
+}
+
+function syncRecentFiles () {
+  if (CAPTURE || !app.isReady()) return
+  try {
+    if (!recentFiles) {
+      recentFiles = createRecentFiles({
+        roots: [
+          { id: 'desktop', label: '桌面', path: app.getPath('desktop') },
+          { id: 'downloads', label: '下载', path: app.getPath('downloads') }
+        ],
+        shell,
+        statePath: path.join(app.getPath('userData'), 'recent-files-index.json'),
+        onChange: () => {
+          for (const [key, win] of overlayWins) {
+            if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+            try { win.webContents.send('recent-files:changed', recentSnapshotFor(key)) } catch {}
+          }
+        }
+      })
+    }
+    const enabled = [...overlayWins.keys()].some(key => {
+      const ui = store.displayCfg(key).ui
+      return ui.enabled !== false && ui.showRecentFiles !== false
+    })
+    recentFiles.setEnabled(enabled)
+  } catch (error) {
+    log('[recent-files] 初始化失败:', error && error.message)
+  }
+}
+
+function recentCallerEnabled (event) {
+  const key = winKey.get(event.sender.id)
+  return !!key && !!recentFiles && store.displayCfg(key).ui.showRecentFiles !== false
 }
 
 /* ------------------------------------------------------- 直播歌曲（SMTC） */
@@ -543,13 +635,36 @@ function buildOverlays () {
   const pKey = primaryKey()
   const present = new Set()
   const edgeSpecs = []
+  /* 0.4.2 启动屏况自检：把「每块屏认成了哪个键、有没有 EDID、几何是多少」一次打全。
+     不打印这些，配置里攒出 5 个对不上号的键也没人看得出来（实测：两块 2560×1440，
+     全是 d<id> 键、没有一个 e_ 键 —— 说明 EDID 一直没拿到，只能靠 id，而 id 会漂）。 */
+  try {
+    log('[display] 本次启动识别到 ' + displays.length + ' 块屏：')
+    for (const d of displays) {
+      log('[display]   屏 key=' + displayKey(d) +
+        ' | id=' + d.id +
+        ' | edid=' + (edidKeyOf(d) || '(无)') +
+        ' | bounds=' + d.bounds.x + ',' + d.bounds.y + ' ' + d.bounds.width + 'x' + d.bounds.height +
+        ' | scale=' + d.scaleFactor +
+        ' | primary=' + (d.id === screen.getPrimaryDisplay().id) +
+        ' | 配置=' + (store.get().displays[displayKey(d)] ? '有' : '无（将新建默认值）'))
+    }
+    const cfgKeys = Object.keys(store.get().displays)
+    log('[display] 配置里现存 ' + cfgKeys.length + ' 个键：' +
+      cfgKeys.map((k) => k + (store.get().displays[k] && store.get().displays[k].lastBounds
+        ? '(' + store.get().displays[k].lastBounds.w + 'x' + store.get().displays[k].lastBounds.h + ')'
+        : '(无几何)')).join(' '))
+  } catch (e) { log('[display] 屏况自检失败: ' + (e && e.message)) }
 
   for (const d of displays) {
     const key = displayKey(d)
     const cfg = store.ensureDisplay(key, { primary: key === pKey, primaryKey: pKey })
-    // 记录几何信息，供 EDID 变化（换线/换口）后按分辨率找回配置
-    const lb = { w: d.bounds.width, h: d.bounds.height }
-    if (!cfg.lastBounds || cfg.lastBounds.w !== lb.w || cfg.lastBounds.h !== lb.h) {
+    // 记录几何信息，供 EDID 变化（换线/换口）后按几何找回配置
+    // 0.4.2：必须连 x/y 一起记——只记 w×h 时，三块同分辨率屏的签名完全一样，
+    // 迁移会把配置搬到错误的屏上（「重启后又回到主屏」就是这么来的）
+    const lb = { x: d.bounds.x, y: d.bounds.y, w: d.bounds.width, h: d.bounds.height }
+    const old = cfg.lastBounds
+    if (!old || old.w !== lb.w || old.h !== lb.h || old.x !== lb.x || old.y !== lb.y) {
       cfg.lastBounds = lb
       store.save()
     }
@@ -572,6 +687,7 @@ function buildOverlays () {
 
   edgebar.sync(edgeSpecs)
   syncBounds()
+  syncRecentFiles()
 }
 
 function syncBounds () {
@@ -604,7 +720,7 @@ function openSettings () {
     minWidth: 900,
     minHeight: 620,
     frame: false,
-    backgroundColor: '#0b0c11',
+    backgroundColor: appearance.snapshot().dark ? '#191919' : '#f3f3f3',
     show: false,
     title: 'AuraDesk 设置',
     icon: path.join(__dirname, 'resources', 'icon.png'),
@@ -644,30 +760,38 @@ function displayList () {
 
 /* ------------------------------------------------------------------ 启动 */
 
+const pendingLaunches = new Map()
+
 function launchGame (id) {
+  if (pendingLaunches.has(id)) return pendingLaunches.get(id)
+  const pending = performLaunch(id).finally(() => pendingLaunches.delete(id))
+  pendingLaunches.set(id, pending)
+  return pending
+}
+
+async function performLaunch (id) {
   const g = store.get().global.library.find((x) => x.id === id)
   log('[launch] id=' + id + ' →', g ? (g.name + ' target=' + (g.target || '') + ' kind=' + g.kind) : '（卡片不存在）')
   if (!g) return { ok: false, message: '卡片不存在' }
   try {
     if (g.kind === 'url') {
-      shell.openExternal(g.target)
-    } else if (g.kind === 'folder') {
-      shell.openPath(g.target)
-    } else if (g.kind === 'lnk') {
-      // 直接开快捷方式，ShellExecute 会处理参数、工作目录和管理员标记
-      if (fs.existsSync(g.target)) shell.openPath(g.target)
-      else if (g.exe && fs.existsSync(g.exe)) shell.openPath(g.exe)
-      else return { ok: false, message: '快捷方式已失效：' + g.name }
+      await shell.openExternal(g.target)
     } else {
-      if (!fs.existsSync(g.target)) return { ok: false, message: '文件不存在：' + g.target }
-      shell.openPath(g.target)
+      let target = g.target
+      if (g.kind === 'lnk' && !fs.existsSync(target)) {
+        if (g.exe && fs.existsSync(g.exe)) target = g.exe
+        else return { ok: false, message: '快捷方式已失效：' + g.name }
+      }
+      if (!target || !fs.existsSync(target)) return { ok: false, message: '文件不存在：' + (target || g.name) }
+      // Electron resolves openPath with an error string when Windows fails to open it.
+      const error = await shell.openPath(target)
+      if (error) return { ok: false, message: '启动失败：' + error }
     }
-    // 记住最近玩过，游戏库里自然排到最前面
     g.playedAt = Date.now()
     store.save()
     return { ok: true }
   } catch (err) {
-    return { ok: false, message: String(err && err.message) }
+    return { ok: false, message: (err && err.message) || '启动失败，请重试' }
   }
 }
 
@@ -779,6 +903,10 @@ app.commandLine.appendSwitch('disable-accelerated-2d-canvas')
 // （0.3.20 实测翻车）。桌宠已改为渲染进 overlay 窗口，不再依赖独立透明小窗口
 
 app.whenReady().then(() => {
+  appearance.start((senderId) => {
+    const key = winKey.get(senderId) || edgebar.keyForContents(senderId)
+    return key ? store.displayCfg(key).ui.panelOpacity : undefined
+  })
   // 常驻透明桌面层依赖持续合成上屏：阻止系统/Chromium 出于节能挂起渲染
   try {
     const psbId = powerSaveBlocker.start('prevent-app-suspension')
@@ -925,6 +1053,8 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  recentFiles?.dispose()
+  appearance.dispose()
   globalShortcut.unregisterAll()
   smtc.stop()
   taskbar.stop()
@@ -939,6 +1069,11 @@ ipcMain.handle('overlay:init', (e) => {
   const key = winKey.get(e.sender.id) || 'demo'
   return payloadForKey(key)
 })
+
+ipcMain.handle('recent-files:get', event => recentCallerEnabled(event) ? recentFiles.snapshot() : emptyRecentSnapshot())
+ipcMain.handle('recent-files:refresh', event => recentCallerEnabled(event) ? recentFiles.refresh() : emptyRecentSnapshot())
+ipcMain.handle('recent-files:open', (event, id) => recentCallerEnabled(event) ? recentFiles.open(id) : { ok: false, code: 'DISABLED', message: '最近文件已关闭' })
+ipcMain.handle('recent-files:reveal', (event, id) => recentCallerEnabled(event) ? recentFiles.reveal(id) : { ok: false, code: 'DISABLED', message: '最近文件已关闭' })
 
 /* 输入穿透：v0.3.38 起弃用 setShape（SetWindowRgn 会裁剪视觉——热区矩形同时是
    可见区域，导致角色区域灰框、拖动时被裁）。改为标准桌宠方案：窗口整窗穿透
@@ -959,6 +1094,14 @@ ipcMain.on('overlay:ignore-mouse', (e, on) => {
   }
 })
 
+ipcMain.handle('overlay:library-open', (e, open) => {
+  const win = overlayWins.get(winKey.get(e.sender.id))
+  if (!win || win.isDestroyed()) return false
+  win.setFocusable(!!open)
+  if (open) win.focus()
+  return true
+})
+
 /* 手柄归属：渲染层收到真实 mousemove 就上报「我这边有鼠标」，
    比主进程 800ms 轮询光标位置更跟手（鼠标刚移到副屏，手柄马上归副屏） */
 ipcMain.on('overlay:pad-here', (e) => {
@@ -975,6 +1118,16 @@ ipcMain.on('overlay:renderer-error', (_e, kind, msg, stack) => {
 })
 
 ipcMain.on('overlay:open-settings', () => openSettings())
+
+ipcMain.handle('overlay:task-manager', async () => {
+  try {
+    const target = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'Taskmgr.exe')
+    const error = await shell.openPath(target)
+    return error ? { ok: false, message: '打开任务管理器失败：' + error } : { ok: true }
+  } catch (error) {
+    return { ok: false, message: '打开任务管理器失败：' + (error.message || String(error)) }
+  }
+})
 
 ipcMain.on('overlay:hide', () => {
   for (const [, w] of overlayWins) if (!w.isDestroyed()) w.hide()
@@ -1171,6 +1324,8 @@ ipcMain.handle('settings:init', () => {
 
 ipcMain.handle('settings:patch-display', (e, key, patch) => {
   store.patchDisplay(key, patch)
+  syncRecentFiles()
+  if (patch?.ui && 'panelOpacity' in patch.ui) appearance.broadcast()
   // 本屏开关一变就得重建窗口：关掉的屏连透明层都不留，打开的屏立刻出现
   if (patch && patch.ui && ('enabled' in patch.ui || 'edgeBar' in patch.ui)) queueRebuild()
   refreshAllOverlays()

@@ -83,7 +83,7 @@ function render () {
     card.style.animationDelay = Math.min(i * 18, 200) + 'ms'
     const letter = (w.pn || '?').replace(/\.exe$/i, '').charAt(0).toUpperCase() || '?'
     card.innerHTML =
-      `<div class="ph" style="background:hsl(${hueOf(w.pn || 'x')} 46% 38%)">${esc(letter)}</div>` +
+      `<div class="ph">${esc(letter)}</div>` +
       '<img class="shot" alt="" draggable="false"><img class="shot alt" alt="" draggable="false">' +
       '<div class="badge"></div>' +
       `<div class="name">${esc(w.t || w.pn || '未命名窗口')}</div>`

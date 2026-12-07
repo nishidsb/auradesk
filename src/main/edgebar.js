@@ -172,4 +172,11 @@ function stopPolling () {
   hitCount = 0
 }
 
-module.exports = { sync, rebuild, stop, send, registerIpc, startPolling, stopPolling }
+function keyForContents (id) {
+  for (const [key, entry] of WINS) {
+    if (!entry.win.isDestroyed() && entry.win.webContents.id === id) return key
+  }
+  return null
+}
+
+module.exports = { sync, rebuild, stop, send, registerIpc, startPolling, stopPolling, keyForContents }

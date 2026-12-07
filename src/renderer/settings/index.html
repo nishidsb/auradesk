@@ -3,38 +3,45 @@
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
+        content="default-src 'self'; img-src 'self' aura: data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self';" />
   <title>AuraDesk 设置</title>
+  <link rel="preload" href="../shared/fonts/aura-pixel-12.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="../shared/theme.css" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app">
     <header class="titlebar">
-      <div class="brand"><span class="dot"></span> AuraDesk<span class="tag">多屏桌面层</span></div>
+      <div class="brand"><span class="dot" aria-hidden="true"></span><span>AuraDesk</span><span class="tag">设置</span></div>
       <div class="win-btns">
-        <button id="minBtn" title="最小化">—</button>
-        <button id="closeBtn" title="关闭">✕</button>
+        <button id="minBtn" title="最小化" aria-label="最小化设置窗口">—</button>
+        <button id="closeBtn" title="关闭" aria-label="关闭设置窗口">✕</button>
       </div>
     </header>
 
     <div class="body">
-      <aside class="side">
-        <div class="side-label">显示器</div>
-        <div id="displayList" class="side-displays"></div>
-        <div class="side-label">面板</div>
-        <nav class="side-nav" id="sideNav">
-          <button data-view="library">资源库</button>
-          <button data-view="music">音乐</button>
-          <button data-view="global">全局与快捷键</button>
-        </nav>
+      <aside class="side" aria-label="设置导航">
+        <div class="side-group">
+          <div class="side-label">显示器</div>
+          <div id="displayList" class="side-displays"></div>
+        </div>
+        <div class="side-group">
+          <div class="side-label">管理</div>
+          <nav class="side-nav" id="sideNav" aria-label="设置面板">
+            <button data-view="library"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="5" height="6"/><rect x="11" y="3" width="6" height="6"/><path d="M3 12h5v5H3zM11 12h6v5h-6z"/></svg><span>资源库</span></button>
+            <button data-view="music"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 15V5l8-2v10M8 7l8-2"/><ellipse cx="5.5" cy="15.5" rx="2.5" ry="2"/><ellipse cx="13.5" cy="13.5" rx="2.5" ry="2"/></svg><span>音乐</span></button>
+            <button data-view="global"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h4m4 0h6M3 10h8m4 0h2M3 15h3m4 0h7"/><circle cx="9" cy="5" r="2"/><circle cx="13" cy="10" r="2"/><circle cx="8" cy="15" r="2"/></svg><span>全局与快捷键</span></button>
+          </nav>
+        </div>
         <div class="side-foot">
           <button id="openData">打开配置目录</button>
           <button id="quitBtn" class="danger">退出 AuraDesk</button>
         </div>
       </aside>
-      <main class="main" id="main"></main>
+      <main class="main" id="main" aria-label="设置内容"></main>
     </div>
   </div>
+  <script src="../shared/theme.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

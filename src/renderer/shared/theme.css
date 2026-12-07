@@ -1,0 +1,118 @@
+@font-face {
+  font-family: "AuraPixel";
+  src: url("./fonts/aura-pixel-12.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --font-pixel: "AuraPixel", "Microsoft YaHei UI", monospace;
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+  --ui-accent: #577bd7;
+  --on-ui-accent: #ffffff;
+  --ui-accent-rgb: 87, 123, 215;
+  --accent-solid: #577bd7;
+  --accent: #4768be;
+  --accent-rgb: 71, 104, 190;
+  --on-accent: #ffffff;
+  --on-accent-solid: #ffffff;
+  --bg: #f3f4f7;
+  --panel: #ffffff;
+  --panel-2: #eef0f5;
+  --panel-rgb: 255, 255, 255;
+  --panel-2-rgb: 238, 240, 245;
+  --text: #282a34;
+  --muted: #737784;
+  --line: rgba(36, 40, 56, .11);
+  --line-strong: rgba(36, 40, 56, .24);
+  --hover: rgba(47, 54, 75, .045);
+  --pixel-gold: var(--ui-accent);
+  --pixel-mint: #808898;
+  --desktop-panel-rgb: 32, 33, 40;
+  --desktop-panel-2-rgb: 44, 46, 55;
+  --desktop-text: #f0f1f7;
+  --desktop-muted: #b6bac8;
+  --desktop-line: rgba(228, 233, 255, .13);
+  --desktop-line-strong: rgba(228, 233, 255, .27);
+  --desktop-gold: #b5c9fa;
+  --desktop-mint: #b5bac9;
+  --shadow: 0 8px 36px rgba(30, 34, 52, .08);
+  --danger: #b95063;
+  --danger-soft: rgba(185, 80, 99, .09);
+  --panel-opacity: .84;
+  --surface: rgba(var(--panel-rgb), var(--panel-opacity));
+  --surface-2: rgba(var(--panel-2-rgb), var(--panel-opacity));
+  --accent-soft: rgba(var(--ui-accent-rgb), .1);
+  --accent-2: var(--ui-accent);
+  --ink: var(--text);
+  --ink-navy: var(--on-accent);
+  --cobalt: rgba(var(--ui-accent-rgb), .5);
+  --cobalt-deep: var(--accent-soft);
+  --hair: var(--line);
+  --hair-strong: var(--line-strong);
+  --manga-ink: var(--text);
+  --manga-ink-rgb: 40, 42, 52;
+  --manga-paper: var(--panel);
+  --manga-paper-rgb: var(--panel-rgb);
+  --manga-on-ink: var(--panel);
+  --manga-radius: 10px;
+  --manga-heading: var(--font-pixel);
+  --manga-shadow: none;
+  --manga-dots: none;
+  --manga-hatch: none;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-accent: #a7bff3;
+  --on-ui-accent: #191a20;
+  --ui-accent-rgb: 167, 191, 243;
+  --bg: #191a20;
+  --panel: #22232b;
+  --panel-2: #2b2d37;
+  --panel-rgb: 34, 35, 43;
+  --panel-2-rgb: 43, 45, 55;
+  --text: #e8eaf2;
+  --muted: #a5a9b8;
+  --line: rgba(225, 230, 250, .1);
+  --line-strong: rgba(225, 230, 250, .25);
+  --hover: rgba(225, 230, 250, .045);
+  --pixel-mint: #a5adbf;
+  --desktop-panel-rgb: 25, 26, 33;
+  --desktop-panel-2-rgb: 38, 40, 50;
+  --desktop-text: #eff0f6;
+  --desktop-muted: #afb4c5;
+  --desktop-line: rgba(228, 233, 255, .12);
+  --desktop-line-strong: rgba(228, 233, 255, .27);
+  --desktop-gold: #b5c9fa;
+  --desktop-mint: #b5bac9;
+  --manga-ink-rgb: 232, 234, 242;
+  --shadow: 0 10px 38px rgba(0, 0, 0, .2);
+  --danger: #e2a2af;
+  --danger-soft: rgba(226, 162, 175, .1);
+}
+:root[data-contrast="high"] {
+  --bg: Canvas;
+  --panel: Canvas;
+  --panel-2: Canvas;
+  --surface: Canvas;
+  --surface-2: Canvas;
+  --text: CanvasText;
+  --muted: CanvasText;
+  --line: CanvasText;
+  --line-strong: CanvasText;
+  --accent: Highlight;
+  --accent-solid: Highlight;
+  --ui-accent: Highlight;
+  --on-ui-accent: HighlightText;
+  --accent-soft: Canvas;
+  --on-accent: HighlightText;
+  --on-accent-solid: HighlightText;
+  --pixel-gold: Highlight;
+  --pixel-mint: CanvasText;
+  --hover: Canvas;
+  --shadow: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

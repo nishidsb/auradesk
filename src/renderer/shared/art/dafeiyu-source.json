@@ -1,0 +1,49 @@
+{
+  "name": "Dafeiyu pixel whale maid",
+  "original": false,
+  "source": "https://github.com/WenQ-cloud/dsh-cutewhale-h",
+  "commit": "fb8fefa493b02b6e02730706770322491d3aeae0",
+  "pixelArtist": "Oo\u80a5\u9c7cO",
+  "characterCreator": "\u4e0a\u5584\u65e0\u5f62",
+  "characterDesigner": "ZipZipPipe",
+  "license": "CC-BY-NC-SA-4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/",
+  "sourceFile": "client.js / SPRITES.idle, SPRITES.idleB",
+  "sourceFileSha256": "477deb36bf351b52b6d5d5aaaa12a616034eb12b451195e10079779b7b007767",
+  "sourceImages": {
+    "idle.png": "f750795259c0f99d7ebc95ff25ceeb4ce14687c718e781944400d08d950080fe",
+    "idleB.png": "dbcf152fdd60f2f4ae8a719d5cb221563ed7fb0d45e03b460215e6cb89bc9bd6"
+  },
+  "modification": "Identical transparent-margin crop only. Original pixel colors and alignment preserved. No new artwork generated.",
+  "sourceFrameSize": [
+    532,
+    478
+  ],
+  "crop": [
+    4,
+    32,
+    532,
+    464
+  ],
+  "grid": [
+    528,
+    432
+  ],
+  "frames": 2,
+  "durationMs": 1800,
+  "displaySize": [
+    132,
+    108
+  ],
+  "sourceCadencePreserved": true,
+  "files": {
+    "dafeiyu.png": {
+      "bytes": 72409,
+      "sha256": "b27d2bc0b6e6cecd7539de1ff3de060db0c8d0828dae9c2e19e26acc18d7ec4f"
+    },
+    "dafeiyu-idle.png": {
+      "bytes": 81144,
+      "sha256": "fa4a06ee8451c92f135b307e038f4b99430072c7f8cac542d3e7cd20bf208d44"
+    }
+  }
+}

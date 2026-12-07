@@ -6,6 +6,7 @@
 const { app } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const { panelOpacity } = require('./appearance')
 
 const SAMPLE_GAMES = [
   { id: 'g_notepad', name: '记事本', kind: 'exe', target: 'C:\\Windows\\System32\\notepad.exe', hue: 205 },
@@ -63,6 +64,8 @@ const DEFAULT_DISPLAY = () => ({
     // 这块屏要不要显示桌面层：每屏独立，主屏也能关掉只在副屏显示
     enabled: true,
     scale: 1,
+    panelOpacity: 0.84,
+    cardOpacity: 1,
     // 两侧封面栏每栏显示几行：行数越少卡片越大
     railRows: 4,
     // 单侧边栏：只在一边，可按屏幕单独开关（关掉副屏的即可只在一屏出现）
@@ -70,6 +73,7 @@ const DEFAULT_DISPLAY = () => ({
     dockSide: 'left',
     showPlayer: true,
     showClock: true,
+    showRecentFiles: true,
     showLyrics: true,
     lowFx: false,
     // 手柄模式：桌面层在前面时手柄自动接管（PS5 式焦点操作），动鼠标退出
@@ -85,6 +89,10 @@ let timer = null
 
 function file () {
   return path.join(app.getPath('userData'), 'config.json')
+}
+
+function cardOpacity (value) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 1
 }
 
 function hydrate (raw) {
@@ -107,7 +115,12 @@ function hydrate (raw) {
       ...DEFAULT_DISPLAY(),
       ...d,
       wallpaper: { ...DEFAULT_DISPLAY().wallpaper, ...(d.wallpaper || {}) },
-      ui: { ...DEFAULT_DISPLAY().ui, ...(d.ui || {}) },
+      ui: {
+        ...DEFAULT_DISPLAY().ui,
+        ...(d.ui || {}),
+        panelOpacity: panelOpacity(d.ui?.panelOpacity),
+        cardOpacity: cardOpacity(d.ui?.cardOpacity)
+      },
       leftIds: Array.isArray(d.leftIds) ? d.leftIds : [],
       rightIds: Array.isArray(d.rightIds) ? d.rightIds : []
     }
@@ -212,7 +225,12 @@ function patchDisplay (key, patch) {
     ...cur,
     ...patch,
     wallpaper: { ...cur.wallpaper, ...(patch.wallpaper || {}) },
-    ui: { ...cur.ui, ...(patch.ui || {}) }
+    ui: {
+      ...cur.ui,
+      ...(patch.ui || {}),
+      panelOpacity: panelOpacity(patch.ui && 'panelOpacity' in patch.ui ? patch.ui.panelOpacity : cur.ui.panelOpacity),
+      cardOpacity: cardOpacity(patch.ui && 'cardOpacity' in patch.ui ? patch.ui.cardOpacity : cur.ui.cardOpacity)
+    }
   }
   save()
   return cfg.displays[key]

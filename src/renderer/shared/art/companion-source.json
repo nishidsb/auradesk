@@ -1,0 +1,49 @@
+{
+  "source": "gemini_generated_video_29fe6699.mp4",
+  "sourceSha256": "279b71871a6ac2364516f3e9732d3a4d30c24d80134fb78387ce920210efa0de",
+  "sourceSize": [
+    1280,
+    720
+  ],
+  "sourceFps": 24,
+  "decodedFrames": 240,
+  "animationFrames": 216,
+  "animationDurationMs": 9000,
+  "selectedSourceFrames": [
+    12,
+    227
+  ],
+  "frameSize": [
+    396,
+    324
+  ],
+  "fixedCrop": [
+    386,
+    0,
+    969,
+    708
+  ],
+  "fixedScale": 0.4406779661016949,
+  "fixedOffset": [
+    69,
+    6
+  ],
+  "matting": "Edge-connected white backdrop only; preserve enclosed white detail; remove outer edge contamination.",
+  "sizing": "Uniform scale and fixed bottom-centred registration for every frame.",
+  "loop": {
+    "fullClipDifference": 0.03696950152516365,
+    "selectedDifference": 0.010375686921179295,
+    "adjacentP95": 0.007940031029283997,
+    "boundaryToP95": 1.3067564702092778
+  },
+  "files": {
+    "companion-idle.webp": {
+      "bytes": 14051578,
+      "sha256": "fc35a06fa5e341949ef8b94505618ea594ecd62a8d447ef0baba129f237382e4"
+    },
+    "companion-poster.png": {
+      "bytes": 97888,
+      "sha256": "da1d378b85a255b3ccc5df325c7fb498c2e52dd08ab9a1c9a04f12a2668a57fc"
+    }
+  }
+}

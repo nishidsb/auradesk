@@ -113,6 +113,8 @@ function start () {
     return
   }
   log('[helper] 已启动 pid=' + helper.pid)
+  // Pipe failures arrive asynchronously, including when the helper exits during shutdown.
+  helper.stdin.on('error', (err) => log('[helper] stdin error:', err && err.message))
   helper.stdout.setEncoding('utf8')
   helper.stdout.on('data', (d) => {
     helperBuf += d

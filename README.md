@@ -2,15 +2,22 @@
 
 > **代码来源**：本项目在 AI 编程助手协助下完成，需求拆解、交互与架构决策、缺陷定位和验收由本人负责。采用 MIT 协议开源。
 
-把桌面变成「PS5 风格」的覆盖层：左右两列常驻封面、一侧图标栏、左下播放器、右下角时钟。为**多显示器**场景从头设计。
+把桌面变成多显示器覆盖层：左右封面、底部工具条、播放器和时钟，与现有桌面壁纸共存。
 
-| 桌面常态（真实截图） | 整页游戏库 |
-| --- | --- |
-| ![桌面](captures/overlay.png) | ![整页库](captures/library.png) |
+## 当前版本：0.5.0-pixel.15
 
-| 悬停放大 | 设置页 |
+- 统一浅色 / 深色外观，跟随 Windows 主题与强调色，覆盖桌面层、设置与附属窗口。
+- 桌面保持左右各两列封面，支持整体缩放、每列数量和最近文件入口。
+- 底部工具条保留游戏库、设置、音量、麦克风，并新增任务管理器；移除左侧三个冗余入口、显示桌面与隐藏桌面层按钮。
+- 设置新增独立的卡片透明度，与面板透明度分开调整，名称与操作保持清楚。
+- 修复小人动画与工具条重叠、黑色胶囊残留，并更新程序本体、托盘与 Windows 启动入口图标。
+- 补充外观、启动失败处理、原生焦点与最近文件回归测试。
+
+| 底部工具条 | 设置与卡片透明度 |
 | --- | --- |
-| ![悬停](captures/overlay-hover.png) | ![设置](captures/settings.png) |
+| ![工具条](captures/pixel15-toolbar.png) | ![设置](captures/pixel15-settings.png) |
+
+当前版本的 Windows x64 目录版见 [v0.5.0-pixel.15 Release](https://github.com/nishidsb/auradesk/releases/tag/v0.5.0-pixel.15)：解压完整 ZIP 后运行其中的 `AuraDesk.exe`。配置仍保存在 `%APPDATA%/auradesk/`。下文保留各模块的功能说明，布局与按钮以本节截图为准。
 
 ## 它是什么，不是什么
 
@@ -230,7 +237,8 @@ tools/                        预览页、jsdom 冒烟测试、解析器自检�
 ## 自测
 
 ```bash
-npm test           # Steam / Epic / 开始菜单解析 + 常驻控制进程 + 5 组 jsdom 冒烟
+npm test           # 外观、启动、原生焦点与最近文件回归测试
+npm run smoke      # 解析器与旧版 jsdom 冒烟检查
 npm run preview    # 生成浏览器可直接打开的预览页（overlay / library / settings）
 npm run capture    # 真机启动并截图到 captures/
 npm run icons      # 重新生成托盘图标

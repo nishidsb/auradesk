@@ -1,5 +1,14 @@
 'use strict'
 const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('auraAppearance', {
+  get: () => ipcRenderer.invoke('appearance:get'),
+  onChange: (callback) => {
+    const listener = (_event, value) => callback(value)
+    ipcRenderer.on('appearance:changed', listener)
+    return () => ipcRenderer.removeListener('appearance:changed', listener)
+  }
+})
 // 桌宠依赖持续自主上屏：渲染层层面再兜底关闭后台节流（rAF/timer/合成）
 try {
   const { webFrame } = require('electron')
@@ -8,12 +17,23 @@ try {
 
 contextBridge.exposeInMainWorld('aura', {
   init: () => ipcRenderer.invoke('overlay:init'),
+  recentFiles: () => ipcRenderer.invoke('recent-files:get'),
+  refreshRecentFiles: () => ipcRenderer.invoke('recent-files:refresh'),
+  openRecentFile: (id) => ipcRenderer.invoke('recent-files:open', id),
+  revealRecentFile: (id) => ipcRenderer.invoke('recent-files:reveal', id),
+  onRecentFiles: (callback) => {
+    const listener = (_event, value) => callback(value)
+    ipcRenderer.on('recent-files:changed', listener)
+    return () => ipcRenderer.removeListener('recent-files:changed', listener)
+  },
   // v0.3.38：弃用 setShape（裁剪视觉）。动态穿透：渲染层判断光标在热元素上时关穿透
   ignoreMouse: (on) => ipcRenderer.send('overlay:ignore-mouse', on),
   setShape: (rects) => ipcRenderer.send('overlay:set-shape', rects),
   reportError: (kind, msg, stack) => ipcRenderer.send('overlay:renderer-error', kind, msg, stack),
   openSettings: () => ipcRenderer.send('overlay:open-settings'),
+  openTaskManager: () => ipcRenderer.invoke('overlay:task-manager'),
   hide: () => ipcRenderer.send('overlay:hide'),
+  setLibraryOpen: (open) => ipcRenderer.invoke('overlay:library-open', open),
   quit: () => ipcRenderer.send('overlay:quit'),
   launch: (id) => ipcRenderer.invoke('overlay:launch', id),
   reveal: (id) => ipcRenderer.invoke('overlay:reveal', id),

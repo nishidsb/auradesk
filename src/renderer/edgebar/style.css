@@ -1,138 +1,32 @@
-/* ============================================================
-   AuraDesk 边缘任务条（独立置顶窗口，高 118px = 3px 触发条 + 卡片面板）
-   卡片样式与桌面卡片一致：圆角玻璃、紫 hairline、悬停放大；
-   卡片内容 = 运行窗口的实时画面，双图交叉淡入防闪
-   ============================================================ */
-
+/* Running windows use the desktop's neutral surfaces. */
 * { box-sizing: border-box; margin: 0; padding: 0; }
-html, body {
-  width: 100%; height: 100%;
-  overflow: hidden;
-  background: transparent;
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
-  -webkit-user-select: none; user-select: none;
-}
-
-/* 3px 透明触发条：唯一常驻屏幕内、可交互的部分 */
-#hot {
-  position: absolute; left: 0; right: 0; height: 3px;
-  z-index: 2;
-  background: transparent;
-}
+html, body { width: 100%; height: 100%; overflow: hidden; background: transparent; font-family: var(--font-ui); user-select: none; }
+body { --text: var(--desktop-text); --muted: var(--desktop-muted); --line: var(--desktop-line); --line-strong: var(--desktop-line-strong); --surface: rgba(var(--desktop-panel-rgb),var(--panel-opacity)); --panel-2: rgb(var(--desktop-panel-2-rgb)); }
+#hot { position: absolute; left: 0; right: 0; height: 3px; z-index: 2; background: transparent; }
 body.bottom #hot { bottom: 0; }
 body:not(.bottom) #hot { top: 0; }
-
-/* 卡片面板：完全透明（用户要求无灰底），仅保留卡片本体 */
-#bar {
-  position: absolute; left: 0; right: 0;
-  height: 115px;
-  z-index: 1;
-  padding: 9px 10px;
-  background: transparent;
-  box-shadow: none;
-  transition: transform .22s cubic-bezier(.2, .8, .3, 1);
-  display: flex;
-  align-items: center;
-  -webkit-backdrop-filter: none;
-}
-body:not(.bottom) #bar { top: 0; transform: translateY(-102%); border-top: 0; }
-body.bottom #bar { bottom: 0; transform: translateY(102%); border-bottom: 0; }
+#bar { position: absolute; left: 0; right: 0; height: 115px; z-index: 1; padding: 9px 10px; background: transparent; transition: transform .2s ease; display: flex; align-items: center; }
+body:not(.bottom) #bar { top: 0; transform: translateY(-102%); }
+body.bottom #bar { bottom: 0; transform: translateY(102%); }
 body.open #bar { transform: translateY(0); }
-
-#cards {
-  display: flex;
-  align-items: center;
-  justify-content: safe center;
-  gap: 9px;
-  width: 100%;
-  height: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(143,123,255,.4) transparent;
-  padding: 2px 2px 6px;
-  margin: 0 auto;
-}
-#cards::-webkit-scrollbar { height: 5px; }
-#cards::-webkit-scrollbar-thumb { background: rgba(143,123,255,.35); border-radius: 3px; }
-#cards .empty { color: rgba(255,255,255,.38); font-size: 12px; padding: 0 12px; }
-
-/* ---- 窗口卡片（与桌面卡片同款视觉） ---- */
-.ecard {
-  position: relative;
-  flex: 0 0 auto;
-  width: 156px;
-  height: 88px;
-  border-radius: 12px;
-  background: rgba(22, 25, 36, .85);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .09), 0 6px 18px rgba(0, 0, 0, .38);
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform .16s cubic-bezier(.2, .8, .3, 1), box-shadow .16s;
-  animation: ecIn .22s cubic-bezier(.2, .8, .3, 1) backwards;
-}
-@keyframes ecIn { from { opacity: 0; transform: translateY(10px); } }
-.ecard:hover {
-  transform: translateY(-3px) scale(1.045);
-  box-shadow: inset 0 0 0 1px rgba(143, 123, 255, .55), 0 12px 26px rgba(0, 0, 0, .5);
-  z-index: 2;
-}
-.ecard.fg { box-shadow: inset 0 0 0 1px rgba(90, 210, 130, .55), 0 6px 18px rgba(0, 0, 0, .38); }
-.ecard.fg:hover { box-shadow: inset 0 0 0 1px rgba(90, 210, 130, .75), 0 12px 26px rgba(0, 0, 0, .5); }
-.ecard.min { opacity: .68; }
-
-/* 卡片内容 = 窗口实时画面（双图交叉淡入） */
-.ecard .shot {
-  position: absolute; inset: 0;
-  width: 100%; height: 100%;
-  object-fit: cover; object-position: top;
-  opacity: 0;
-  transition: opacity .3s ease;
-}
+#cards { display: flex; align-items: center; justify-content: safe center; gap: 12px; width: 100%; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; padding: 2px 2px 6px; margin: 0 auto; }
+#cards::-webkit-scrollbar { height: 4px; }
+#cards::-webkit-scrollbar-thumb { border-radius: 4px; background: var(--line-strong); }
+#cards .empty { padding: 10px 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--muted); font: 12px/1.5 var(--font-pixel); }
+.ecard { position: relative; flex: 0 0 auto; width: 156px; height: 88px; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; background: var(--surface); cursor: pointer; transition: transform .15s,border-color .15s; animation: ecIn .18s ease backwards; }
+@keyframes ecIn { from { opacity: 0; transform: translateY(4px); } }
+.ecard:hover { transform: translateY(-2px); border-color: var(--ui-accent); z-index: 2; }
+.ecard.fg { border-color: rgba(var(--ui-accent-rgb), .6); }
+.ecard.min { opacity: .7; }
+.ecard .shot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; transition: opacity .2s; }
 .ecard .shot.on { opacity: 1; }
-/* 画面未到时先给进程首字母色块 */
-.ecard .ph {
-  position: absolute; inset: 0;
-  display: grid; place-items: center;
-  font-size: 20px; font-weight: 600;
-  color: rgba(255, 255, 255, .85);
-  text-shadow: 0 1px 3px rgba(0, 0, 0, .45);
-}
+.ecard .ph { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); background: var(--panel-2); font: 24px/1 var(--font-pixel); }
 .ecard.has-shot .ph { display: none; }
-
-/* 底部名称条（悬停浮现，桌面卡片同款语言） */
-.ecard .name {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  padding: 14px 8px 5px;
-  background: linear-gradient(transparent, rgba(8, 9, 14, .88));
-  color: #e8eaf4;
-  font-size: 10.5px;
-  line-height: 1.3;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  opacity: 0;
-  transform: translateY(4px);
-  transition: opacity .15s, transform .15s;
-}
-.ecard:hover .name { opacity: 1; transform: translateY(0); }
-
-/* 状态角标：前台 / 最小化 */
-.ecard .badge {
-  position: absolute; top: 6px; right: 6px;
-  width: 7px; height: 7px; border-radius: 50%;
-}
-.ecard.fg .badge { background: #5ad282; }
-.ecard.min .badge { background: #6b7180; }
-
-/* 切换失败等提示 */
-#toast {
-  position: fixed;
-  left: 50%; bottom: 12px;
-  transform: translateX(-50%);
-  padding: .4rem .8rem;
-  border-radius: .6rem;
-  background: rgba(70, 34, 34, .95);
-  border: 1px solid rgba(230, 120, 120, .4);
-  color: #ffd9d9;
-  font-size: .7rem;
-  z-index: 10;
-}
+.ecard .name { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 9px 7px; background: linear-gradient(transparent,rgba(13,15,20,.92)); color: var(--text); font: 12px/1.4 var(--font-ui); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; transition: opacity .15s; }
+.ecard:hover .name, .ecard.fg .name { opacity: 1; }
+.ecard .badge { position: absolute; top: 7px; right: 7px; width: 5px; height: 5px; border-radius: 50%; }
+.ecard.fg .badge { background: var(--ui-accent); box-shadow: 0 0 0 2px rgba(13,15,20,.5); }
+.ecard.min .badge { background: var(--muted); }
+#toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 8px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text); font: 12px/1.5 var(--font-ui); z-index: 10; }
+:root[data-contrast="high"] body { --surface: Canvas; --panel-2: Canvas; --text: CanvasText; --muted: CanvasText; --line: CanvasText; --line-strong: CanvasText; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

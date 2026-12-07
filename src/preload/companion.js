@@ -1,6 +1,15 @@
 'use strict'
 const { contextBridge, ipcRenderer } = require('electron')
 
+contextBridge.exposeInMainWorld('auraAppearance', {
+  get: () => ipcRenderer.invoke('appearance:get'),
+  onChange: (callback) => {
+    const listener = (_event, value) => callback(value)
+    ipcRenderer.on('appearance:changed', listener)
+    return () => ipcRenderer.removeListener('appearance:changed', listener)
+  }
+})
+
 contextBridge.exposeInMainWorld('companion', {
   init: () => ipcRenderer.invoke('companion:init'),
   settings: () => ipcRenderer.invoke('companion:settings'),

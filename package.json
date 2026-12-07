@@ -1,6 +1,6 @@
 {
   "name": "auradesk",
-  "version": "0.4.1",
+  "version": "0.5.0-pixel.15",
   "description": "AuraDesk - 多屏桌面覆盖层启动器（壁纸 + 游戏库 + 播放器 + 任务栏 + AI 伴侣）",
   "main": "src/main/main.js",
   "scripts": {
@@ -8,7 +8,7 @@
     "dev": "electron . --dev",
     "demo": "electron . --demo",
     "capture": "electron . --capture",
-    "test": "npm run smoke",
+    "test": "node tests/theme.cjs && node tests/appearance.cjs && node tests/launch.cjs && node tests/native-focus.cjs && node tests/recent-files.cjs",
     "smoke": "node tools/check-globals.js && node tools/check-match.js && node tools/smoke.js && node tools/smoke-settings.js && node tools/smoke-empty.js && node tools/smoke-live.js && node tools/smoke-wall.js",
     "smtc:test": "powershell -NoProfile -ExecutionPolicy Bypass -File tools/smtc-once.ps1",
     "preview": "node tools/preview/build.js",
@@ -33,7 +33,7 @@
       "src/main/resources/*.ps1"
     ],
     "win": {
-      "icon": "build/icon.ico",
+      "icon": "src/main/resources/icon.ico",
       "target": [
         {
           "target": "nsis",

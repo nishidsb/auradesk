@@ -29,7 +29,7 @@ kbd { font: 0.6875rem/1.5 var(--font-ui); }
 .rail-grid { display: grid; grid-template-columns: repeat(2,var(--rail-w)); grid-auto-rows: var(--rail-h); gap: var(--rail-gap); align-content: start; flex: 0 0 auto; min-height: 0; max-height: 100%; padding: var(--rail-pad); overflow-x: hidden; overflow-y: auto; pointer-events: auto; scrollbar-width: none; scroll-snap-type: y mandatory; scroll-padding-top: var(--rail-pad); touch-action: pan-y; }
 .rail-grid::-webkit-scrollbar { display: none; }
 .rail-grid:empty { pointer-events: none; }
-.tile { position: relative; display: flex; flex-direction: column; min-width: 0; width: 100%; aspect-ratio: 1 / var(--tile-ratio); padding: 0; border: 0; border-radius: 0.625rem; background: transparent; color: var(--text); text-align: left; scroll-snap-align: start; touch-action: none; transition: transform .18s var(--ease); animation: tileIn .2s ease backwards; }
+.tile { position: relative; display: flex; flex-direction: column; min-width: 0; width: 100%; aspect-ratio: 1 / var(--tile-ratio); padding: 0; border: 0; border-radius: 0.625rem; background: transparent; color: var(--text); text-align: left; scroll-snap-align: start; touch-action: pan-y; transition: transform .18s var(--ease); animation: tileIn .2s ease backwards; }
 @keyframes tileIn { from { opacity: 0; transform: translateY(0.1875rem); } to { opacity: 1; transform: none; } }
 .tile.no-in { animation: none; }
 .tile-art { opacity: var(--card-opacity,1); position: relative; width: 100%; flex: 1 1 auto; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 0.625rem; background: var(--panel-2); box-shadow: 0 0.1875rem 0.875rem rgba(0,0,0,.15); }

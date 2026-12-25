@@ -346,7 +346,7 @@ function railTileOf (target) {
 }
 
 function onRailDown (e) {
-  if (libOpen || e.button !== 0) return
+  if (libOpen || e.button !== 0 || e.pointerType !== 'mouse') return
   const el = railTileOf(e.target)
   if (!el) return
   DND.el = el
@@ -1122,7 +1122,7 @@ async function onLaunch (tile, game) {
 /* ---------------------------------------------------------- 播放器 */
 
 async function setupPlayer () {
-  $('pPlay').innerHTML = svg('pause')
+  setPlayingIcon(true)
   $('pPrev').innerHTML = svg('prev')
   $('pNext').innerHTML = svg('next')
 
@@ -1237,7 +1237,11 @@ function startSim () {
 }
 
 function setPlayingIcon (playing) {
-  $('pPlay').innerHTML = svg(playing ? 'pause' : 'play')
+  const button = $('pPlay')
+  const state = playing ? 'pause' : 'play'
+  if (button.dataset.playState === state) return
+  button.dataset.playState = state
+  button.innerHTML = svg(state)
 }
 
 function currentDuration () {
@@ -1246,13 +1250,19 @@ function currentDuration () {
   return (S.track && S.track.duration) || 0
 }
 
+function updateText (id, value) {
+  const el = $(id)
+  if (el.textContent !== value) el.textContent = value
+}
+
 function applyProgress (time, duration) {
   const d = duration || 0
   const pct = d > 0 ? Math.min(100, (time / d) * 100) : 0
-  $('barFill').style.width = pct + '%'
-  $('barDot').style.left = pct + '%'
-  $('tCur').textContent = fmt(time)
-  $('tDur').textContent = fmt(d)
+  const position = pct + '%'
+  if ($('barFill').style.width !== position) $('barFill').style.width = position
+  if ($('barDot').style.left !== position) $('barDot').style.left = position
+  updateText('tCur', fmt(time))
+  updateText('tDur', fmt(d))
 }
 
 function currentPlayTime () {
@@ -1408,9 +1418,9 @@ function bindProgress () {
 function startClock () {
   const tick = () => {
     const now = new Date()
-    $('cTime').textContent = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+    updateText('cTime', `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`)
     const wd = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.getDay()]
-    $('cDate').textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${wd}`
+    updateText('cDate', `${now.getMonth() + 1}月${now.getDate()}日 ${wd}`)
   }
   tick()
   setInterval(tick, 1000)
@@ -1854,12 +1864,14 @@ function bindShape () {
    手指按住卡片 450ms 不动（±10px 内）就弹菜单；笔的侧键本来就走
    真 contextmenu 事件，不用管。 */
 
-const LP = { id: -1, timer: 0, x: 0, y: 0, game: null }
+const LP = { id: -1, timer: 0, x: 0, y: 0, game: null, consumed: false }
 
 function cancelLP () {
   if (LP.timer) { clearTimeout(LP.timer); LP.timer = 0 }
+  if (LP.consumed) DND.suppressUntil = performance.now() + 500
   LP.id = -1
   LP.game = null
+  LP.consumed = false
 }
 
 function bindLongPress () {
@@ -1876,9 +1888,9 @@ function bindLongPress () {
     LP.timer = setTimeout(() => {
       LP.timer = 0
       if (DND.active || !LP.game) return
+      LP.consumed = true
       openCtx(LP.x, LP.y, LP.game)
-      cancelLP()
-      // 长按当右键，松手那一下别触发启动
+      // Keep the gesture consumed until release, even after a long hold.
       DND.suppressUntil = performance.now() + 500
     }, 450)
   }, true)

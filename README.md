@@ -4,8 +4,10 @@
 
 把桌面变成多显示器覆盖层：左右封面、底部工具条、播放器和时钟，与现有桌面壁纸共存。
 
-## 当前版本：0.5.0-pixel.15
+## 当前版本：0.5.0-pixel.18
 
+- **修复卡死恢复后透明层黑屏**：系统卡死、睡眠恢复、GPU 复位或 DWM 重启后，覆盖层可能变成不透明黑底并遮住壁纸。新增恢复监督器，合并长时间事件循环停顿、电源恢复、GPU、DWM、渲染进程与显示器变化信号，防抖后销毁并重建原生透明窗口，而不是只刷新页面。托盘隐藏状态与用户配置保持不变。
+- 同步 pixel.15 之后的桌面层稳定性与交互修复：取消透明窗口每秒强制整窗重绘；触屏拖动与长按不再误触启动；播放按钮、进度与时钟只在值变化时更新 DOM。
 - 统一浅色 / 深色外观，跟随 Windows 主题与强调色，覆盖桌面层、设置与附属窗口。
 - 桌面保持左右各两列封面，支持整体缩放、每列数量和最近文件入口。
 - 底部工具条保留游戏库、设置、音量、麦克风，并新增任务管理器；移除左侧三个冗余入口、显示桌面与隐藏桌面层按钮。
@@ -17,7 +19,7 @@
 | --- | --- |
 | ![工具条](captures/pixel15-toolbar.png) | ![设置](captures/pixel15-settings.png) |
 
-当前版本的 Windows x64 目录版见 [v0.5.0-pixel.15 Release](https://github.com/nishidsb/auradesk/releases/tag/v0.5.0-pixel.15)：解压完整 ZIP 后运行其中的 `AuraDesk.exe`。配置仍保存在 `%APPDATA%/auradesk/`。下文保留各模块的功能说明，布局与按钮以本节截图为准。
+历史 Windows x64 目录版见 [v0.5.0-pixel.15 Release](https://github.com/nishidsb/auradesk/releases/tag/v0.5.0-pixel.15)：解压完整 ZIP 后运行其中的 `AuraDesk.exe`。当前 pixel.18 源码可通过 `npm run dist` 构建，配置仍保存在 `%APPDATA%/auradesk/`。下文保留各模块的功能说明，布局与按钮以本节截图为准。
 
 ## 它是什么，不是什么
 

@@ -1,3 +1,19 @@
+# AuraDesk 0.5.0-pixel.18
+
+## 更新内容
+
+- 修复系统卡死恢复后，覆盖层背景变黑、壁纸不可见的问题。新增透明层恢复监督器，检测主进程事件循环停顿、系统恢复、GPU 进程退出/复位、DWM 重启、渲染进程退出和显示器指标变化。
+- 恢复时销毁旧的覆盖层 `BrowserWindow` 并重新创建，让 DWM/DirectComposition 重建透明表面；不再只调用 `webContents.reload()`。多屏一起恢复，托盘隐藏状态保持，防抖与冷却避免连环重建。
+- 合入 pixel.15 之后的修复：移除每秒强制整窗重绘；改进触屏拖动/长按处理，避免误启动；播放按钮、进度、时钟减少无效 DOM 更新。
+- 新增 `renderRecovery.js`、`dwmWatcher.js` 及对应单元测试；版本号更新为 `0.5.0-pixel.18`。
+
+## 验证
+
+- `node tests/render-recovery.cjs`：正常心跳不触发、8 秒停顿识别、信号合并、防抖、冷却、异常隔离和释放均通过。
+- `node tests/dwm-watcher.cjs`：CSV 解析、低频轮询、PID 变化识别、错误隔离和释放均通过。
+- 真实 Electron 主进程挂起 9.5 秒后恢复：只重建一次，原覆盖层原生窗口的 webContents ID 全部更换，新渲染层重新启动并上屏。
+- 仓库源码、发布归档解出源码与实际发布 EXE 均完成启动与恢复验证。
+
 # AuraDesk 0.5.0-pixel.15
 
 ## 更新内容

@@ -7,7 +7,7 @@
  */
 const {
   app, BrowserWindow, ipcMain, screen, dialog, shell, globalShortcut, protocol, net,
-  Tray, Menu, nativeImage, powerSaveBlocker
+  Tray, Menu, nativeImage, powerSaveBlocker, powerMonitor
 } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
@@ -27,6 +27,8 @@ const taskbar = require('./launcher')
 const edgebar = require('./edgebar')
 const { createRecentFiles } = require('./recentFiles')
 const { log } = require('./logger')
+const { createRecoveryController } = require('./renderRecovery')
+const { createDwmWatcher } = require('./dwmWatcher')
 
 const CAPTURE = process.argv.includes('--capture')
 const DEMO = CAPTURE || process.argv.includes('--demo')
@@ -48,6 +50,14 @@ const winKey = new Map() // webContents.id -> key
 let settingsWin = null
 let rebuildTimer = null
 let recentFiles = null
+let recovery = null
+let recoveryTicker = null
+let recoveryListeners = []
+let gpuTimer = null
+let dwmWatcher = null
+let recoveringOverlays = false
+let overlaysHidden = false
+let quitting = false
 
 const playback = {
   index: 0,
@@ -534,6 +544,7 @@ function createOverlay (key, display, opts = {}) {
   if (overlayWins.has(key)) return overlayWins.get(key)
 
   const b = display.bounds
+  const showOnReady = opts.show !== false
   const win = new BrowserWindow({
     x: b.x,
     y: b.y,
@@ -561,7 +572,8 @@ function createOverlay (key, display, opts = {}) {
     }
   })
 
-  winKey.set(win.webContents.id, key)
+  const wcId = win.webContents.id
+  winKey.set(wcId, key)
   overlayWins.set(key, win)
 
   win.loadFile(path.join(__dirname, '../renderer/overlay/index.html'), {
@@ -578,27 +590,23 @@ function createOverlay (key, display, opts = {}) {
     })
     owc.on('did-fail-load', (_e, code, desc, url) => log('[overlay] 加载失败', code, desc, url))
     owc.on('preload-error', (_e, p, err) => log('[overlay] preload 报错:', p, err && err.message))
+    owc.on('render-process-gone', (_e, details) => {
+      if (quitting || recoveringOverlays || overlayWins.get(key) !== win) return
+      log('[overlay] 渲染进程退出 key=' + key + ' reason=' + details.reason + ' exit=' + details.exitCode)
+      triggerOverlayRecovery('renderer-gone:' + details.reason, 700, { key, exitCode: details.exitCode })
+    })
   }
 
   win.once('ready-to-show', () => {
-    win.showInactive()
-    // 默认整窗穿透 + 转发鼠标事件：渲染层判断光标是否在热元素上，动态切换穿透
-    // （v0.3.38 弃用 setShape——SetWindowRgn 裁剪视觉，导致角色灰框/拖动裁剪）
+    if (showOnReady && !overlaysHidden) win.showInactive()
     win.setIgnoreMouseEvents(true, { forward: true })
     win.setAlwaysOnTop(!!store.get().global.alwaysOnTop)
     if (CAPTURE) win.setAlwaysOnTop(true, 'screen-saver')
-    // 合成兜底：周期性强制触发一次合成帧调度。透明常驻窗口被 Chromium 判为
-    // 「无自主上屏需求」时，invalidate 是把 BeginFrame 叫醒的最直接手段。
-    // 频率必须很低（1s）：invalidate 是整窗重画，40ms 连发 × 每块屏会把
-    // GPU/DWM 打满 → 全系统鼠标发飘（GPU 进程常态 26% 实测）；动画帧由
-    // 渲染层自己的 setInterval 驱动，这里只当唤醒信号。不可见时跳过。
-    setInterval(() => {
-      if (!win.isDestroyed() && win.isVisible() && !win.isMinimized()) win.webContents.invalidate()
-    }, 1000)
   })
 
   win.on('closed', () => {
-    overlayWins.delete(key)
+    if (overlayWins.get(key) === win) overlayWins.delete(key)
+    winKey.delete(wcId)
   })
 
   // 用户按 Win+D 显示桌面时，把覆盖层重新叫到桌面之上
@@ -706,6 +714,73 @@ function refreshAllOverlays () {
   }
 }
 
+/* ------------------------------------------------------- 透明层故障恢复 */
+
+/** 卡死、GPU 复位或 DWM 重启后，透明窗口的旧表面可能永久合成成黑底。
+ *  reload 只换页面不换原生窗口；直接销毁并重新创建 BrowserWindow，
+ *  让 DWM/DirectComposition 重新分配透明表面。 */
+function rebuildOverlaysForRecovery (info) {
+  if (quitting || recoveringOverlays) return
+  const before = []
+  for (const [key, win] of overlayWins) {
+    if (win.isDestroyed()) continue
+    before.push(key + ':' + win.webContents.id)
+  }
+  recoveringOverlays = true
+  try {
+    for (const [key, win] of [...overlayWins]) {
+      if (overlayWins.get(key) === win) overlayWins.delete(key)
+      if (!win.isDestroyed()) win.destroy()
+    }
+    buildOverlays()
+  } catch (error) {
+    log('[recovery] rebuild failed: ' + String(error && (error.stack || error.message) || error))
+  } finally {
+    recoveringOverlays = false
+  }
+  refreshTrayMenu()
+  const after = [...overlayWins].map(([key, win]) => {
+    let id = 'destroyed'
+    try { if (!win.isDestroyed()) id = win.webContents.id } catch {}
+    return key + ':' + id
+  })
+  log('[recovery] overlays rebuilt reasons=' + info.reasons.join('+') +
+    ' visible=' + !overlaysHidden +
+    ' before=[' + before.join(',') + '] after=[' + after.join(',') + ']')
+}
+
+function triggerOverlayRecovery (reason, delay, detail = null) {
+  if (quitting || !recovery) return
+  recovery.trigger(reason, delay, detail)
+}
+
+function startRecoveryWatch () {
+  if (recovery) return
+  recovery = createRecoveryController({ recover: rebuildOverlaysForRecovery, log })
+  // Monotonic interval: after a hard system freeze the first tick sees the
+  // whole pause as a gap, even when Windows emits no power resume event.
+  recoveryTicker = setInterval(() => recovery.tick(), 1000)
+  if (recoveryTicker.unref) recoveryTicker.unref()
+
+  const onSuspend = () => log('[recovery] system suspend')
+  const onResume = () => {
+    log('[recovery] system resume')
+    triggerOverlayRecovery('system-resume', 1200)
+  }
+  powerMonitor.on('suspend', onSuspend)
+  powerMonitor.on('resume', onResume)
+  recoveryListeners = [['suspend', onSuspend], ['resume', onResume]]
+
+  if (process.platform === 'win32') {
+    dwmWatcher = createDwmWatcher({
+      log,
+      onChange: ({ previous, current }) => triggerOverlayRecovery('dwm-restart', 1000, { previous, current })
+    })
+    dwmWatcher.start()
+  }
+  log('[recovery] transparency watchdog started (stall=8000ms)')
+}
+
 /* -------------------------------------------------------------- 设置窗口 */
 
 function openSettings () {
@@ -800,20 +875,21 @@ async function performLaunch (id) {
 let tray = null
 
 function toggleOverlays () {
-  const anyVisible = [...overlayWins.values()].some((w) => !w.isDestroyed() && w.isVisible())
+  const shouldHide = !overlaysHidden
   for (const [, w] of overlayWins) {
     if (w.isDestroyed()) continue
-    if (anyVisible) w.hide()
+    if (shouldHide) w.hide()
     else w.showInactive()
   }
+  overlaysHidden = shouldHide
   refreshTrayMenu()
-  return !anyVisible
+  return !shouldHide
 }
 
 function refreshTrayMenu () {
   if (!tray || tray.isDestroyed()) return
   const g = store.get().global
-  const visible = [...overlayWins.values()].some((w) => !w.isDestroyed() && w.isVisible())
+  const visible = !overlaysHidden && [...overlayWins.values()].some((w) => !w.isDestroyed())
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: '打开设置…', accelerator: g.hotkeySettings || undefined, click: () => openSettings() },
     { label: visible ? '隐藏桌面层' : '显示桌面层', accelerator: g.hotkeyToggle || undefined, click: toggleOverlays },
@@ -947,11 +1023,12 @@ app.whenReady().then(() => {
   registerShortcuts()
   createTray()
   applyMusicSource()
+  startRecoveryWatch()
   startGpuWatchdog()
 
-  screen.on('display-added', () => queueRebuild())
-  screen.on('display-removed', () => queueRebuild())
-  screen.on('display-metrics-changed', () => queueRebuild())
+  screen.on('display-added', () => triggerOverlayRecovery('display-added', 700))
+  screen.on('display-removed', () => triggerOverlayRecovery('display-removed', 700))
+  screen.on('display-metrics-changed', () => triggerOverlayRecovery('display-metrics-changed', 700))
 
   if (!store.get().global.tracks.length && !fs.existsSync(path.join(app.getPath('userData'), 'config.json'))) {
     setTimeout(() => { if (!settingsWin) openSettings() }, 1200)
@@ -967,40 +1044,34 @@ app.whenReady().then(() => {
     log('[boot] 启动流程异常:', err && (err.stack || err.message))
   })
 
-/* ---- 开机白屏治理 ----
+/* ---- GPU 异常治理 ----
    开机自启动时 GPU 进程经常还没就绪甚至先崩一次，透明窗口一旦在
-   GPU 不可用状态下渲染就会变成一块不透明白底，之后一直挂着。
-   对策：GPU 崩溃重启完成后、以及 GPU 状态从不可用恢复可用时，
-   把覆盖层窗口重载一遍，透明合成即恢复正常。 */
+   GPU 不可用状态下渲染就会变成一块不透明白底；运行中显卡复位也可能
+   留下永久黑底。GPU 重启完成后、以及 GPU 状态从不可用恢复可用时，
+   直接重建覆盖层窗口（只 reload 会保留已经损坏的原生透明表面）。 */
 let gpuWasBad = false
 
-function reloadOverlays () {
-  for (const [, w] of overlayWins) {
-    if (!w.isDestroyed() && w.isVisible()) w.webContents.reload()
-  }
-}
-
 function startGpuWatchdog () {
-  // GPU 进程崩溃：等它自己重启完再重载
+  // GPU 进程崩溃：等它自己重启完再重建透明窗口
   app.on('child-process-gone', (_e, details) => {
     if (String(details.type).toUpperCase() !== 'GPU') return
-    setTimeout(reloadOverlays, 2500)
+    log('[gpu] process gone reason=' + details.reason + ' exit=' + details.exitCode)
+    triggerOverlayRecovery('gpu-process-gone:' + details.reason, 2600, { exitCode: details.exitCode })
   })
-  // 开机初期 GPU 状态反复横跳：变好之后重载一次
-  const timer = setInterval(() => {
+  // GPU 状态可能开机初期反复横跳，也可能在显卡复位后变化：变好之后重建一次
+  gpuTimer = setInterval(() => {
     try {
       const s = app.getGPUFeatureStatus()
       const bad = !!s.gpu && !/enable/i.test(s.gpu)
       if (gpuWasBad && !bad) {
         gpuWasBad = false
-        setTimeout(reloadOverlays, 1200)
+        triggerOverlayRecovery('gpu-recovered', 1200)
       } else if (bad) {
         gpuWasBad = true
       }
     } catch { /* 忽略 */ }
   }, 2000)
-  // 90 秒后 GPU 稳定，不再轮询
-  setTimeout(() => clearInterval(timer), 90000)
+  if (gpuTimer.unref) gpuTimer.unref()
 }
 
 /** 给没有海报的程序抠出 exe / lnk 里的图标 */
@@ -1047,12 +1118,19 @@ function queueRebuild () {
 app.on('window-all-closed', () => {
   // 桌面层是常驻的：设置窗口关掉、或按快捷键隐藏了桌面层，都不应该退出，
   // 否则托盘图标跟着消失，用户就再也找不回来了。退出统一走托盘菜单。
-  if (process.platform === 'darwin') return
+  if (process.platform === 'darwin' || recoveringOverlays) return
   store.flush()
   if (!tray || tray.isDestroyed()) app.quit()
 })
 
 app.on('will-quit', () => {
+  quitting = true
+  if (recoveryTicker) clearInterval(recoveryTicker)
+  if (gpuTimer) clearInterval(gpuTimer)
+  if (recovery) recovery.dispose()
+  if (dwmWatcher) dwmWatcher.stop()
+  for (const [event, listener] of recoveryListeners) powerMonitor.removeListener(event, listener)
+  recoveryListeners = []
   recentFiles?.dispose()
   appearance.dispose()
   globalShortcut.unregisterAll()
@@ -1130,6 +1208,7 @@ ipcMain.handle('overlay:task-manager', async () => {
 })
 
 ipcMain.on('overlay:hide', () => {
+  overlaysHidden = true
   for (const [, w] of overlayWins) if (!w.isDestroyed()) w.hide()
   refreshTrayMenu()
 })
